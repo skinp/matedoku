@@ -418,12 +418,12 @@ void showGameSheet() {
         actionRow(col, IconView.STATS, "View result",
                 "Time, host.hearts & streak", v -> {
                     if (holder[0] != null) holder[0].dismiss();
-                    host.showCompletion();
+                    host.statsSheets.showCompletion();
                 });
         actionRow(col, IconView.SHARE, "Share result",
                 "Copy or send your result", v -> {
                     if (holder[0] != null) holder[0].dismiss();
-                    host.shareResult(host.shareText(host.attempt.isClean()));
+                    host.statsSheets.shareResult(host.statsSheets.shareText(host.attempt.isClean()));
                 });
     }
 
@@ -467,7 +467,7 @@ void showGameSheet() {
                 + "Nothing changes until you do.");
         LinearLayout createRow = new LinearLayout(host);
         createRow.setPadding(host.dp(16), host.dp(6), host.dp(16), host.dp(2));
-        createBtn[0] = host.completionButton("", true, v -> {
+        createBtn[0] = host.statsSheets.completionButton("", true, v -> {
             if (holder[0] != null) holder[0].dismiss();
             int target = UiSpec.newGridTargetLevel(host.level,
                     curSize, staged[0], curDiff, staged[1]);
@@ -775,7 +775,7 @@ void showSettings() {
         col.addView(sectionLabel("STATS"));
         actionRow(col, IconView.TRASH, "Reset host.stats\u2026",
                 "Wipes host.stats only \u00B7 host.board & settings kept",
-                0xFFFF8A8A, v -> host.confirmResetStats());
+                0xFFFF8A8A, v -> host.statsSheets.confirmResetStats());
         closeFooter(col, holder);
     };
     fill[0].run();
