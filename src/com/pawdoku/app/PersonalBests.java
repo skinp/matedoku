@@ -12,8 +12,8 @@ import java.util.List;
  *  - Daily and Endless solves share a grid within their mode.
  *  - Normal mode counts everything, including "Finish it"
  *    (autofinished) solves. An autofinished record is badged
- *    "autofinished" and is never a clean solve (clean rules
- *    unchanged); it is not excluded and not a separate table.
+ *    "autofinished" (neutrally; it can also be clean, v1.21);
+ *    it is not excluded and not a separate table.
  *  - Zen solves set Zen records only. A board Zen touched at
  *    any point during the attempt counts as Zen (see
  *    AttemptTracker.zenUsed), so toggling Zen off before the
@@ -21,9 +21,9 @@ import java.util.List;
  *  - Assisted solves count: hints spent, hearts lost, mistakes
  *    and restarts of the same board do not disqualify a solve.
  *    The entry is badged "clean" only when the solve was clean
- *    (no hearts/hints/mistakes, not autofinished) AND the board
- *    was never restarted; otherwise "assisted" (or
- *    "autofinished" when Finish it placed the last Mates).
+ *    (no hearts/hints/mistakes; autofinish is clean-neutral)
+ *    AND the board was never restarted; otherwise "assisted".
+ *    Autofinished is shown alongside, never instead of clean.
  *  - Comparison is by whole seconds, matching every displayed
  *    time: a solve in the same whole second as the standing
  *    best ties it and the earlier record stands (date and
@@ -58,7 +58,7 @@ public final class PersonalBests {
         public final int size, grade;
         public final boolean zen;
         public final long timeMs, timestamp;
-        public final boolean clean;        // false = assisted/autofinished
+        public final boolean clean;        // false = assisted
         public final boolean autofinished;
         public final int hints, heartsLost, restarts;
 
@@ -68,7 +68,7 @@ public final class PersonalBests {
                      int heartsLost, int restarts) {
             this.size = size; this.grade = grade; this.zen = zen;
             this.timeMs = timeMs; this.timestamp = timestamp;
-            this.clean = clean && !autofinished;
+            this.clean = clean;
             this.autofinished = autofinished;
             this.hints = hints; this.heartsLost = heartsLost;
             this.restarts = restarts;
@@ -76,12 +76,14 @@ public final class PersonalBests {
 
         public long seconds() { return timeMs / 1000; }
         public String badge() {
-            return autofinished ? "autofinished"
+            return clean && autofinished ? "clean · autofinished"
+                    : autofinished ? "autofinished"
                     : clean ? "clean" : "assisted";
         }
         /** Grid-cell badge (full word is in the content description). */
         public String shortBadge() {
-            return autofinished ? "autofin." : badge();
+            return clean && autofinished ? "clean·auto"
+                    : autofinished ? "autofin." : badge();
         }
     }
 
@@ -110,7 +112,7 @@ public final class PersonalBests {
             this.kind = kind; this.size = size; this.grade = grade;
             this.zen = zen; this.autofinished = autofinished;
             this.timeMs = timeMs; this.timestamp = timestamp;
-            this.clean = clean && !autofinished;
+            this.clean = clean;
             this.previousTimeMs = previousTimeMs;
             this.previousTimestamp = previousTimestamp;
             this.previousClean = previousClean;
@@ -121,11 +123,14 @@ public final class PersonalBests {
             return kind == OUTCOME_FIRST || kind == OUTCOME_NEW_RECORD;
         }
         public String badge() {
-            return autofinished ? "autofinished"
+            return clean && autofinished ? "clean · autofinished"
+                    : autofinished ? "autofinished"
                     : clean ? "clean" : "assisted";
         }
         public String previousBadge() {
-            return previousAutofinished ? "autofinished"
+            return previousClean && previousAutofinished
+                    ? "clean · autofinished"
+                    : previousAutofinished ? "autofinished"
                     : previousClean ? "clean" : "assisted";
         }
 
@@ -178,16 +183,15 @@ public final class PersonalBests {
     }
 
     /**
-     * Clean badge for a record: a clean solve (which already
-     * excludes autofinished) of a board that was never
-     * restarted. A restarted board's final attempt may be
-     * spotless, but the player has seen the board, so it reads
-     * assisted.
+     * Clean badge for a record: a clean solve of a board that
+     * was never restarted. Autofinish is clean-neutral (v1.21).
+     * A restarted board's final attempt may be spotless, but
+     * the player has seen the board, so it reads assisted.
      */
     public static boolean recordClean(boolean cleanSolve,
                                       boolean autofinished,
                                       int restarts) {
-        return cleanSolve && !autofinished && restarts == 0;
+        return cleanSolve && restarts == 0;
     }
 
     public Entry get(int size, int grade, boolean zen) {
@@ -333,13 +337,19 @@ public final class PersonalBests {
                 if (parts[i].isEmpty()) continue;
                 String[] f = parts[i].split(",");
                 if (f.length != 10) return new PersonalBests();
+                boolean auto = "1".equals(f[6]);
+                int hints = Integer.parseInt(f[7]);
+                int hearts = Integer.parseInt(f[8]);
+                int restarts = Integer.parseInt(f[9]);
+                // Pre-v1.21 entries stored clean=0 whenever
+                // autofinished; heal from hints/hearts/restarts.
+                boolean clean = "1".equals(f[5])
+                        || (auto && hints == 0 && hearts == 0
+                                && restarts == 0);
                 Entry e = new Entry(Integer.parseInt(f[0]),
                         Integer.parseInt(f[1]), "1".equals(f[2]),
                         Long.parseLong(f[3]), Long.parseLong(f[4]),
-                        "1".equals(f[5]), "1".equals(f[6]),
-                        Integer.parseInt(f[7]),
-                        Integer.parseInt(f[8]),
-                        Integer.parseInt(f[9]));
+                        clean, auto, hints, hearts, restarts);
                 if (!validCell(e.size, e.grade) || e.timeMs <= 0)
                     return new PersonalBests();
                 pb.grid[e.zen ? 1 : 0][e.size - 5][e.grade - 1] = e;

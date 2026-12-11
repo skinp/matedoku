@@ -13,9 +13,9 @@ import java.util.List;
  *
  * Definitions:
  *  - clean solve: solved with no hearts lost, no hints, no mistakes
- *    (mistakes only differ from hearts lost in Zen mode), and not
- *    autofinished (v1.15 "Finish it" placed the last forced Mates;
- *    the solve counts everywhere else, just never as clean).
+ *    (mistakes only differ from hearts lost in Zen mode).
+ *    Autofinish (v1.15 "Finish it") does not affect clean
+ *    (v1.21 owner decision): it only places forced Mates.
  *  - solve streak: consecutive solved attempts; an abandoned board
  *    breaks it, a restarted attempt (same board retried) leaves it be.
  *  - solve rate: solved / all recorded attempts in the bucket.
@@ -74,7 +74,7 @@ public class Stats {
         public int strikes;       // wrong placements + timeout strikes
         public int restarts;      // prior restarts of this same board
         public boolean clean;
-        public boolean autofinished; // v1.15 Finish it; never clean
+        public boolean autofinished; // v1.15 Finish it; clean-neutral
         public boolean zen; // v1.17: Zen touched this attempt;
                             // pre-v1.17 rows have no flag (Normal)
 
@@ -111,8 +111,7 @@ public class Stats {
             this.restarts = restarts;
             this.autofinished = autofinished;
             this.zen = zen;
-            // Autofinished is never clean, whatever the caller said.
-            this.clean = clean && !autofinished;
+            this.clean = clean;
         }
 
         String encode() {
@@ -147,7 +146,14 @@ public class Stats {
                 r.restarts = Integer.parseInt(f[12]);
                 r.autofinished = f.length >= 15 && "1".equals(f[14]);
                 r.zen = f.length == 16 && "1".equals(f[15]);
-                r.clean = "1".equals(f[13]) && !r.autofinished;
+                // Pre-v1.21 rows stored clean=0 for every
+                // autofinished solve; re-derive clean for those
+                // from hearts/hints/strikes so history heals.
+                r.clean = "1".equals(f[13])
+                        || (r.autofinished && r.result == RESULT_SOLVED
+                                && r.heartsLost == 0
+                                && r.hintsSpent == 0
+                                && r.strikes == 0);
                 return r;
             } catch (Exception e) {
                 return null;
@@ -182,7 +188,7 @@ public class Stats {
             if (r.result == RESULT_SOLVED) {
                 solved++;
                 if (r.autofinished) autofinished++;
-                if (r.clean && !r.autofinished) clean++;
+                if (r.clean) clean++;
                 totalTimeMs += r.timeMs;
                 if (r.parMs > 0) {
                     timeParRatioSum += (double) r.timeMs / r.parMs;
@@ -265,7 +271,6 @@ public class Stats {
         }
 
         public void add(Record r) {
-            if (r.autofinished) r.clean = false; // never clean
             overall.add(r);
             if (r.grade >= 1 && r.grade <= 5) byGrade[r.grade].add(r);
             if (r.size >= 5 && r.size <= 9) bySize[r.size - 5].add(r);

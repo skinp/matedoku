@@ -1676,8 +1676,8 @@ public class TestHarness {
                 System.out.println("FAIL finish generated endgame");
                 failures++;
             }
-            // Stats: autofinished solves count as solved, never
-            // clean, and survive record + aggregate round-trips.
+            // Stats: autofinished solves count as solved and can
+            // be clean (v1.21), surviving record/aggregate trips.
             AttemptTracker fat = new AttemptTracker();
             fat.reset();
             if (!fat.isClean()) {
@@ -1685,8 +1685,18 @@ public class TestHarness {
                 failures++;
             }
             fat.autofinished = true;
+            if (!fat.isClean()) {
+                System.out.println("FAIL autofinished can be clean");
+                failures++;
+            }
+            fat.hints = 1;
             if (fat.isClean()) {
-                System.out.println("FAIL autofinished is clean");
+                System.out.println("FAIL hinted autofinish clean");
+                failures++;
+            }
+            fat.hints = 0; fat.heartsLost = 1;
+            if (fat.isClean()) {
+                System.out.println("FAIL heart-lost autofinish clean");
                 failures++;
             }
             fat.reset();
@@ -1698,16 +1708,16 @@ public class TestHarness {
             Stats.Record frec = new Stats.Record(1_700_000_000_000L,
                     "endless", 41, 7, 3, Stats.RESULT_SOLVED,
                     100_000, 270_000, 0, 0, 0, 0, 0, true, true);
-            if (frec.clean || !frec.autofinished
+            if (!frec.clean || !frec.autofinished
                     || !Stats.resultLabel(frec).contains("autofinished")) {
                 System.out.println("FAIL autofinished record clean");
                 failures++;
             }
             fagg.add(frec);
-            if (fagg.overall.solved != 1 || fagg.overall.clean != 0
+            if (fagg.overall.solved != 1 || fagg.overall.clean != 1
                     || fagg.overall.autofinished != 1
                     || fagg.currentStreak != 1
-                    || fagg.firstCleanSolve != 0) {
+                    || fagg.firstCleanSolve != 1_700_000_000_000L) {
                 System.out.println("FAIL autofinished aggregates");
                 failures++;
             }
@@ -1718,8 +1728,22 @@ public class TestHarness {
             if (fback.overall.autofinished != 1
                     || fparsed.size() != 1
                     || !fparsed.get(0).autofinished
-                    || fparsed.get(0).clean) {
+                    || !fparsed.get(0).clean) {
                 System.out.println("FAIL autofinished round-trip");
+                failures++;
+            }
+            // Pre-v1.21 autofinished row stored clean=0; decode
+            // heals it when hearts/hints/strikes are all zero,
+            // and leaves hinted autofinished rows unclean.
+            String oldAuto = "1700000000000,endless,41,7,3,0,"
+                    + "100000,270000,0,0,0,0,0,0,1,0";
+            String oldAutoHinted = "1700000000000,endless,41,7,3,0,"
+                    + "100000,270000,0,1,0,0,0,0,1,0";
+            java.util.List<Stats.Record> aParsed =
+                    Stats.parseLog(oldAuto + "\n" + oldAutoHinted);
+            if (aParsed.size() != 2 || !aParsed.get(0).clean
+                    || aParsed.get(1).clean) {
+                System.out.println("FAIL autofinished clean heal");
                 failures++;
             }
             // Legacy 14-field record + 12-field bucket still decode.
@@ -1973,7 +1997,7 @@ public class TestHarness {
 
 
         // ---- personal bests (v1.17): Normal (autofinished
-        // counts, badged, never clean) vs Zen separate grids;
+        // counts, badged, can be clean v1.21) vs Zen grids;
         // record detection, tie, assisted badge, backfill ----
         {
             long t = 1_700_000_000_000L;
@@ -2023,9 +2047,9 @@ public class TestHarness {
                 System.out.println("FAIL pb new assisted record"); failures++;
             }
             // Autofinished COUNTS in Normal (Captain's call): a
-            // faster Finish-it solve takes the record, badged
-            // autofinished and never clean; it can also seed an
-            // empty cell.
+            // faster Finish-it solve takes the record. Clean is
+            // decided by hearts/hints only (v1.21): o5's caller
+            // says unclean, o6 is clean + autofinished.
             PersonalBests.Outcome o5 = pb.applySolve(7, 4, false,
                     240_000, t + 4000, false, 0, 0, 0, true);
             PersonalBests.Outcome o6 = pb.applySolve(9, 5, false,
@@ -2037,9 +2061,13 @@ public class TestHarness {
                     || !pb.get(7, 4, false).autofinished
                     || pb.get(7, 4, false).clean
                     || o6.kind != PersonalBests.OUTCOME_FIRST
+                    || !o6.clean
+                    || !"clean · autofinished".equals(o6.badge())
                     || pb.get(9, 5, false) == null
                     || !pb.get(9, 5, false).autofinished
-                    || pb.get(9, 5, false).clean) {
+                    || !pb.get(9, 5, false).clean
+                    || !"clean·auto".equals(
+                            pb.get(9, 5, false).shortBadge())) {
                 System.out.println("FAIL pb autofinished counts"); failures++;
             }
             // Zen is a separate grid: same cell, independent
@@ -2113,7 +2141,7 @@ public class TestHarness {
                     0, 0, 0, 0, 0, true)); // tie sec, later: loses
             hist.add(new Stats.Record(t + 30_000, "endless", 3, 7, 4,
                     Stats.RESULT_SOLVED, 260_000, 330_000,
-                    0, 0, 0, 0, 0, false, true)); // autofinished: counts
+                    0, 0, 0, 0, 0, true, true)); // autofinished clean
             hist.add(new Stats.Record(t + 40_000, "endless", 4, 7, 4,
                     Stats.RESULT_ABANDONED, 10_000, 330_000,
                     0, 0, 0, 0, 0, false));
@@ -2130,6 +2158,7 @@ public class TestHarness {
             if (filled.count(false) != 2 || filled.count(true) != 1
                     || filled.get(7, 4, false).timeMs != 260_000
                     || !filled.get(7, 4, false).autofinished
+                    || !filled.get(7, 4, false).clean
                     || filled.get(7, 4, true).timeMs != 150_000
                     || filled.get(9, 5, false).timeMs != 600_000
                     || filled.get(9, 5, false).clean
@@ -2146,6 +2175,15 @@ public class TestHarness {
                     || live.mergeHistory(hist) != 2 // 9x5 + Zen 7x4 fill
                     || live.get(7, 4, false).timeMs != 200_000) {
                 System.out.println("FAIL pb backfill idempotent"); failures++;
+            }
+            // Pre-v1.21 PB entry stored clean=0 + autofinished;
+            // decode heals it when hints/hearts/restarts are 0.
+            PersonalBests healed = PersonalBests.decode(
+                    "1;7,4,0,240000," + t + ",0,1,0,0,0");
+            if (healed.get(7, 4, false) == null
+                    || !healed.get(7, 4, false).clean
+                    || !healed.get(7, 4, false).autofinished) {
+                System.out.println("FAIL pb clean heal"); failures++;
             }
             // History zen flag round-trips; legacy 15-field rows
             // decode as Normal.

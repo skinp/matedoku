@@ -187,7 +187,7 @@ last Mates (Android reference: `AutoFinish.java`).
 - Tapping Finish it places every remaining forced Mate (short cascade,
   input locked, draft ghosts cleared) with **no heart cost**. The solve
   counts normally — daily lock and streaks included — but the attempt is
-  recorded as **autofinished** and is **never a clean solve** (§11),
+  recorded as **autofinished** and can still be a clean solve (§11),
   whatever else the attempt looked like. Completion, share text, stats,
   and history must mark autofinished solves as such.
 - The control is hidden in Draft mode, while manually paused, while
@@ -454,10 +454,9 @@ and definitions must not.
   the solve was **clean**, and whether it was **autofinished** (§4.1).
   Pre-autofinished records (14 fields) still decode, defaulting
   autofinished to false.
-- **Clean solve:** solved with no hearts lost, no hints, no mistakes, and
-  **not autofinished** — Finish it places Mates for the player, so an
-  autofinished solve is never clean, and recording must force
-  clean=false for autofinished records whatever the caller said. (In Zen,
+- **Clean solve:** solved with no hearts lost, no hints, no mistakes.
+  Autofinish is clean-neutral (v1.21) — Finish it only places
+  already-forced Mates, so an autofinished solve can be clean. (In Zen,
   mistakes and hints can occur without hearts lost, so clean must check
   them explicitly, not just hearts.)
 - **Autofinished aggregate:** solved-via-Finish-it is counted as a subset
@@ -578,7 +577,7 @@ is spec):
 - [ ] **Hearts/hints/Finish-it parity.** Web must converge to Draft 0.6:
       hints never cost hearts, 3-ladder budget (Zen unlimited) with the
       three-step ladder, hearts lost only to wrong Mates (plus opt-in
-      timer strike), and Finish it with autofinished-never-clean stats.
+      timer strike), and Finish it with clean-neutral autofinish stats.
 - [ ] **Stats parity audit.** Confirm web records the full §11 per-board
       field set (including drafts/strikes/restarts/clean) and that personal
       reset on web preserves settings, in-progress board, and level
@@ -673,7 +672,7 @@ marketing copy live in sheets/menus, not on the main screen.
   a locked Daily): brand/logo, headline, grade pill with its technique
   descriptor (§8), a **time-vs-par bar** with the under/over delta,
   hearts + hints + clean-solve indication (autofinished solves labelled
-  as such, never clean, §4.1), flame streak, logbook summary
+  as such, can be clean, §4.1), flame streak, logbook summary
   rows, and **Share** plus the mode's next action (Endless/Done after a
   Daily; Done/Next puzzle after Endless). Frappé palette, the §13 icon set,
   scrollable and responsive — not a title-plus-message text dump.
@@ -714,7 +713,7 @@ marketing copy live in sheets/menus, not on the main screen.
 - **Draft 0.6 (2026-12-11):** Encodes the Android v1.15/v1.16 semantics —
   a **breaking hearts/hint rule change** (§14), owner-directed: **Finish
   it** forced-endgame placement when every remaining Mate is a
-  simultaneous forced single, autofinished solves never clean (§§4.1,
+  simultaneous forced single, autofinished solves can be clean (§§4.1,
   11); hints become a **three-step ladder** (nudge → elimination →
   reveal) on a **separate budget of 3 ladders per attempt, Zen
   unlimited**, and **hints never cost hearts** — hearts are lost only to

@@ -11,8 +11,9 @@ public final class AttemptTracker {
     public boolean recorded = true;
     /**
      * v1.15: the player tapped "Finish it" and the remaining
-     * forced Mates were placed for them. The solve still counts
-     * (streak, daily lock, totals) but is never a clean solve.
+     * forced Mates were placed for them. The solve counts
+     * everywhere and can still be clean (v1.21): autofinish
+     * alone never disqualifies a clean solve.
      */
     public boolean autofinished;
     /**
@@ -40,13 +41,12 @@ public final class AttemptTracker {
     }
 
     /**
-     * Clean: no hearts lost, no hints, no mistakes (Zen included),
-     * and not autofinished — Finish it places Mates for the
-     * player, however forced they were.
+     * Clean: no hearts lost, no hints, no mistakes (Zen included).
+     * Autofinish does not affect clean (v1.21 owner decision):
+     * Finish it only places Mates that were already forced.
      */
     public boolean isClean() {
-        return heartsLost == 0 && hints == 0 && mistakes == 0
-                && !autofinished;
+        return heartsLost == 0 && hints == 0 && mistakes == 0;
     }
 
     /**

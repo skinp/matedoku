@@ -49,7 +49,7 @@ import java.util.concurrent.Executors;
  * FLAG_KEEP_SCREEN_ON, Settings toggle default on, no permission.
  * "Finish it" (v1.15, see AutoFinish): when every remaining Mate
  * is a forced single, a pill above the action bar places them in
- * a cascade — no heart cost, but the solve is not clean.
+ * a cascade — no heart cost, and clean-neutral (v1.21).
  * Hint ladder (v1.16, see HintLadder/HintPolicy): 3 ladders per
  * attempt from a separate hint budget (Zen unlimited), one credit
  * per nudge -> elimination -> reveal ladder; hints never cost a
@@ -57,7 +57,7 @@ import java.util.concurrent.Executors;
  * strike) only.
  * Personal bests (v1.17, see PersonalBests): fastest eligible
  * solve per size x grade x mode — Normal (Finish it counts,
- * badged autofinished, never clean) and Zen in separate grids;
+ * badged autofinished, can be clean) and Zen in separate grids;
  * Daily + Endless together within a mode.
  * Daily grade ramp (v1.18, see Puzzle/DAILY-SPEC.md): Master
  * weekends only, weekday target ranges Mon..Fri, from
@@ -1378,7 +1378,7 @@ public class MainActivity extends Activity {
                 + "Normal and Zen keep separate records, never "
                 + "mixed: a board Zen touched at any point counts "
                 + "as Zen. In Normal, Finish it solves count too, "
-                + "badged autofinished (never clean). Hints, "
+                + "badged autofinished. Hints, "
                 + "hearts lost and restarts still count; a record "
                 + "is badged clean only for a clean, "
                 + "never-restarted solve, otherwise assisted. "
@@ -1395,8 +1395,8 @@ public class MainActivity extends Activity {
                 + "again for the forced \u2715 eliminations, tap "
                 + "again to reveal the Mate. Escalating the same "
                 + "deduction is free; a new deduction costs a new "
-                + "credit. A solve with any hint (or heart lost, or "
-                + "Finish it) is not a clean solve.");
+                + "credit. A solve with any hint or heart lost "
+                + "is not a clean solve; Finish it alone is.");
         infoRow(col, IconView.DRAFT, "Draft \u2014 ghost Mates",
                 "Lavender frame + DRAFT chip mean Draft is on. Ghosts "
                 + "are free, never checked, never count toward "
@@ -1419,8 +1419,8 @@ public class MainActivity extends Activity {
                 + "your marks \u2014 a Finish it button appears above "
                 + "the tools. Tap it and the last Mates place "
                 + "themselves, no heart cost. The solve still counts "
-                + "(streak and daily included) but it is marked "
-                + "autofinished and is not a clean solve, but it "
+                + "(streak and daily included), marked "
+                + "autofinished, and can still be a clean solve; it "
                 + "still counts for Normal personal bests, badged "
                 + "autofinished. Hidden in "
                 + "Draft mode; turn it off in Settings \u2192 Finish it.");
@@ -1547,7 +1547,8 @@ public class MainActivity extends Activity {
             helperText(col, "On (default): when every remaining "
                     + "Mate is a forced single, a Finish it button "
                     + "places them for you \u2014 no heart cost, but "
-                    + "the solve is marked autofinished, not clean.");
+                    + "the solve is marked autofinished; clean "
+                    + "depends only on hearts and hints.");
 
             col.addView(sectionLabel("DRAFT"));
             subLabel(col, "Allow Draft");
@@ -2702,7 +2703,7 @@ public class MainActivity extends Activity {
             finishButton.setContentDescription("Finish it: place the "
                     + "last " + n + " forced Mate" + (n == 1 ? "" : "s")
                     + ". No heart cost; the solve will be marked "
-                    + "autofinished, not clean.");
+                    + "autofinished.");
             if (finishButton.getVisibility() != View.VISIBLE) {
                 finishButton.setAlpha(0f);
                 finishButton.setTranslationY(dp(12));
@@ -2975,9 +2976,12 @@ public class MainActivity extends Activity {
         headline.setGravity(Gravity.CENTER);
         headline.setPadding(0, dp(8), 0, dp(2));
         col.addView(headline);
-        TextView sub = sheetText(attempt.autofinished
+        TextView sub = sheetText(clean && attempt.autofinished
+                ? "✨ Clean solve — no hearts, no hints! "
+                        + "⚓ Autofinished the forced endgame."
+                : attempt.autofinished
                 ? "⚓ Autofinished — the last forced Mates were "
-                        + "placed for you. Not a clean solve."
+                        + "placed for you."
                 : clean
                 ? "✨ Clean solve — no hearts, no hints!"
                 : "Every Mate found his spot. Nicely done, Captain.");
@@ -3062,7 +3066,9 @@ public class MainActivity extends Activity {
                         attempt.heartsLost + " lost"),
                 statCard(IconView.HINT, YELLOW,
                         String.valueOf(attempt.hints), "HINTS",
-                        attempt.autofinished ? "autofinished"
+                        clean && attempt.autofinished
+                                ? "clean · autofinished"
+                                : attempt.autofinished ? "autofinished"
                                 : clean ? "clean solve \u2728"
                                 : "this board"));
         statCardRow(col,
@@ -3366,7 +3372,7 @@ public class MainActivity extends Activity {
      * grids, shown as two clearly labelled sets and never
      * mixed. Each cell: best time, date, clean / assisted /
      * autofinished badge; empty cells muted. Normal includes
-     * Finish it solves (badged autofinished, never clean).
+     * Finish it solves (badged autofinished, can be clean).
      */
     private void addRecordsSection(LinearLayout col) {
         col.addView(sectionLabel("RECORDS \u2014 PERSONAL BESTS"));
@@ -3492,6 +3498,8 @@ public class MainActivity extends Activity {
                     badge.setTypeface(Typeface.DEFAULT_BOLD);
                     badge.setTextColor(e.clean ? 0xFFA6D189
                             : e.autofinished ? BLUE : 0xFFEF9F76);
+                    // clean+autofinished reads green (clean) with
+                    // the neutral autofinished label alongside.
                     badge.setGravity(Gravity.CENTER);
                     badge.setSingleLine(true);
                     badge.setIncludeFontPadding(false);
@@ -3949,7 +3957,9 @@ public class MainActivity extends Activity {
                 + " · " + fmtTime(timer.elapsedMs)
                 + " · " + heartsStr
                 + " · Hints " + attempt.hints
-                + (attempt.autofinished ? " · Autofinished"
+                + (clean && attempt.autofinished
+                        ? " · Clean ✨ · Autofinished"
+                        : attempt.autofinished ? " · Autofinished"
                         : clean ? " · Clean ✨" : "")
                 + record;
     }

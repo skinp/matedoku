@@ -7,11 +7,12 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.20** (versionCode 21) in
+**Reference implementation:** Android, **v1.21** (versionCode 22) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
-new-grid selection (v1.20, §4.3). The tables and algorithms below are transcribed from that
+new-grid selection (v1.20, §4.3), and clean-neutral autofinish
+(v1.21, §§6.4, 11.2). The tables and algorithms below are transcribed from that
 source and are **exact, not provisional**. `DAILY-SPEC.md` carries the
 portable daily-seeding spec and golden vectors (§13.5) alongside this
 document.
@@ -557,10 +558,10 @@ the last Mates.
   forced Mate in a short cascade (~180 ms per Mate after a ~120 ms
   lead-in; pauses while backgrounded). **No heart cost.** The solve
   counts normally — daily lock, streaks, totals, and personal bests
-  (§11.3) included — but is recorded as autofinished and is **never
-  a clean solve** (§11.2), whatever else the attempt looked like.
+  (§11.3) included — and is recorded as autofinished. Autofinish is
+  **clean-neutral** (v1.21): it can still be a clean solve (§11.2).
   Completion, share text, stats, records, and history mark
-  autofinished solves as such.
+  autofinished solves neutrally, alongside Clean when earned.
 - The pill is hidden in Draft mode, while manually paused, while
   generating, during the cascade, and on a solved/locked board. It
   is controlled by Settings → Finish it, **default on**. Help
@@ -914,8 +915,8 @@ headline stat cards (hearts remaining or Zen, hints used, flame
 streak, solved total), logbook summary rows, and actions: **Share**
 plus **Endless/Done** after a Daily (Done primary) or **Done/New
 puzzle** after Endless (New puzzle primary). Autofinished solves are
-labelled as such and never shown as clean; clean solves are marked
-clean. Frappé palette, §10.3 icons, scrollable, responsive — not a
+labelled as such (neutrally); clean solves are marked clean, and
+both labels can appear together. Frappé palette, §10.3 icons, scrollable, responsive — not a
 title-plus-message text dump.
 
 ### 10.8 Stats sheet
@@ -973,9 +974,11 @@ Daily↔Endless mode switch (the attempt is paused and restored,
 ### 11.2 Aggregates and clean solves
 
 - **Clean solve:** solved with no hearts lost, no hints, no mistakes
-  (Zen included — mistakes can occur without hearts lost there), and
-  **not autofinished**. Recording must force clean=false for
-  autofinished records whatever the caller said.
+  (Zen included — mistakes can occur without hearts lost there).
+  **Autofinish does not affect clean** (owner decision, v1.21):
+  Finish it only places already-forced Mates. Pre-v1.21 rows that
+  stored clean=false solely for autofinish heal on decode when
+  hearts/hints/strikes are all zero.
 - **Buckets:** overall, per grade (1–5), per size (5–9). Each bucket:
   attempts, solved, clean, restarted, abandoned, autofinished
   (subset of solved), hearts/hints/drafts/strikes totals, total
@@ -1009,8 +1012,8 @@ decision, 2026-12-11; Android v1.17).
 - **Daily and Endless solves share a grid** within their mode.
 - **Normal counts everything**, including Finish-it (autofinished)
   solves. An autofinished record is badged "autofinished" (grid
-  short badge "autofin."), never clean, not excluded, not a separate
-  table.
+  short badge "autofin."), or "clean · autofinished" ("clean·auto")
+  when also clean; not excluded, not a separate table.
 - **Zen solves set Zen records only.** A board Zen touched at any
   point during the attempt counts as Zen (`zenUsed`, §4.4), so
   toggling Zen off before the last Mate cannot move a solve into
@@ -1018,7 +1021,8 @@ decision, 2026-12-11; Android v1.17).
 - **Assisted solves count:** hints, hearts lost, mistakes, and
   restarts do not disqualify. The entry is badged **"clean"** only
   for a clean solve (§11.2) of a board **never restarted**;
-  otherwise **"assisted"** (or "autofinished").
+  otherwise **"assisted"**. Autofinished shows alongside, never
+  instead of clean.
 - **Comparison is by whole seconds** (`timeMs / 1000`), matching
   every displayed time: matching the standing best to the second
   **ties** it and the earlier record stands (date and badge
@@ -1547,8 +1551,9 @@ clipboard only — no network. Format:
 - Then ` · {GradeName} · {elapsed m:ss} · {hearts} · Hints {ladders}`.
 - Hearts: `🧘` in Zen, else three symbols — `❤️` per heart remaining
   (3 − hearts lost), `🖤` per heart lost.
-- Suffix: ` · Autofinished` if autofinished, else ` · Clean ✨` if
-  clean, else nothing.
+- Suffix: ` · Clean ✨ · Autofinished` if both, else
+  ` · Autofinished` if autofinished, else ` · Clean ✨` if clean,
+  else nothing.
 - Record clause, only when this solve set a personal best (FIRST or
   NEW_RECORD, matching size/grade/time): ` · 🏆 First recorded
   {n}×{n} {Grade} · {Normal|Zen} personal best ({badge})` or
@@ -1696,7 +1701,8 @@ web leaderboard is opt-in, aggregates only.
 | D2 | Daily **grade ramp**: Mon Easy–Medium, Tue Easy–Hard, Wed Medium–Expert, Thu Hard–Expert, Fri Expert, Sat Expert–Master, Sun Master; Master weekends only, weekday cap Expert; from 2026-12-14, legacy boards preserved before/in-progress | Earlier same-day "no weekly ramp / no grade targeting" (SPEC Drafts 0.4–0.6) |
 | D3 | Hearts lost only to wrong Mates (+ opt-in timer strike). Hints never cost hearts | Pre-v1.16 hint-costs-a-heart |
 | D4 | Hint ladder: 3 steps, separate budget 3/attempt, Zen unlimited, escalation free | One-tap hint reveal |
-| D5 | Finish it: simultaneous forced singles only; autofinished, never clean, counts everywhere else incl. records | — |
+| D5 | Finish it: simultaneous forced singles only; autofinished badge neutral, counts everywhere incl. records | — |
+| D18 | Autofinish can still be clean: clean = no hearts lost + no hints (Zen mistakes disqualify); autofinish clean-neutral (§§6.4, 11.2) | D5's never-clean rule (v1.15–v1.20) |
 | D6 | Draft concurrent caps 5:1, 6:2, 7:2, 8:3, 9:3; reclick clears-and-stays, then exits; long-press/Clear clear in place | Unlimited ghosts |
 | D7 | Draft double-tap **exits + clears ghosts, never commits** (setting default on) | v1.12 double-tap commits ghost |
 | D8 | Personal bests size×grade, Normal (incl. autofinished) and Zen separate grids, Daily+Endless together, whole-second ties keep earlier, clean badge needs clean + never-restarted | — |
@@ -1751,7 +1757,7 @@ Tracked convergence work. Target behaviour is always this document.
    verify with a shared corpus.
 4. **Web hearts/hints/Finish-it/records parity.** Web must converge
    to §§5–6, 11.3: hints never cost hearts, 3-ladder budget (Zen
-   unlimited), Finish it with autofinished-never-clean, personal
+   unlimited), Finish it with clean-neutral autofinish, personal
    bests grids, draft caps + reclick + double-tap exit-only.
 5. **Web stats parity audit.** Confirm web records the full §11.1
    field set (incl. drafts/strikes/restarts/clean/autofinished/zen)

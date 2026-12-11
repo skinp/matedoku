@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.21 (versionCode 22) — 2026-12-11
+
+Clean-solve semantics release. Grades, par times, and daily seeding
+unchanged; still zero permissions.
+
+- **Autofinish can still be clean** (owner decision): clean solve =
+  no hearts lost + no hints used (Zen mistakes still disqualify);
+  Finish it no longer disqualifies. The Autofinished badge stays as
+  a neutral label and can appear alongside Clean in completion,
+  stats, records ("clean · autofinished"), history, and share text.
+  No "not a clean solve" wording is caused by autofinish.
+- Pre-v1.21 history rows and personal-best entries that stored
+  clean=false solely because of autofinish heal on decode when
+  hearts/hints (and strikes/restarts where stored) are all zero.
+- Harness coverage for clean autofinish, hinted/heart-lost
+  autofinish staying unclean, and legacy clean healing.
+
+
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 

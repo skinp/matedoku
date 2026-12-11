@@ -34,7 +34,7 @@ streaks, and stats never leave your phone.
 - **Finish it** — when every remaining Mate is already forced (the only
   square left in its row, column, and colour given your marks), a Finish
   it button places them for you, no heart cost. The solve counts, but is
-  marked **autofinished** and is not a clean solve. Settings toggle,
+  marked **autofinished** (neutral badge; can still be clean). Settings toggle,
   on by default.
 - **Zen mode** — no strike pressure, no timer pressure, unlimited hint
   ladders.
@@ -83,7 +83,7 @@ streaks, and stats never leave your phone.
    cost hearts: you get 3 hint ladders per attempt — nudge, then forced
    eliminations, then reveal (unlimited in Zen, where wrong Mates are
    also free). If every remaining Mate becomes forced, Finish it can
-   place them for you (marked autofinished, not a clean solve).
+   place them for you (marked autofinished; can still be clean).
 5. Solve the board before par if you can; the timer only runs while you're
    actually looking at the board.
 
