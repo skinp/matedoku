@@ -12,6 +12,7 @@ import com.pawdoku.app.DraftLimit;
 import com.pawdoku.app.ScreenAwake;
 import com.pawdoku.app.AutoFinish;
 import com.pawdoku.app.HintLadder;
+import com.pawdoku.app.PersonalBests;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -1785,6 +1786,245 @@ public class TestHarness {
                 failures++;
             }
             System.out.println("hint ladder tests done");
+        }
+
+
+        // ---- personal bests (v1.17): Normal (autofinished
+        // counts, badged, never clean) vs Zen separate grids;
+        // record detection, tie, assisted badge, backfill ----
+        {
+            long t = 1_700_000_000_000L;
+            PersonalBests pb = new PersonalBests();
+            // First recorded Normal solve in a cell sets the record.
+            PersonalBests.Outcome o1 = pb.applySolve(7, 4, false,
+                    272_400, t, true, 0, 0, 0, false);
+            if (o1.kind != PersonalBests.OUTCOME_FIRST || !o1.isRecord()
+                    || o1.previousTimeMs != 0 || !o1.clean || o1.zen
+                    || pb.get(7, 4, false) == null
+                    || pb.get(7, 4, false).timeMs != 272_400
+                    || !pb.get(7, 4, false).clean
+                    || pb.get(7, 4, true) != null) {
+                System.out.println("FAIL pb first recorded"); failures++;
+            }
+            // Slower solve: no record, standing best reported.
+            PersonalBests.Outcome o2 = pb.applySolve(7, 4, false,
+                    301_000, t + 1000, true, 0, 0, 0, false);
+            if (o2.kind != PersonalBests.OUTCOME_NONE || o2.isRecord()
+                    || o2.previousTimeMs != 272_400
+                    || pb.get(7, 4, false).timeMs != 272_400) {
+                System.out.println("FAIL pb slower no-record"); failures++;
+            }
+            // Same whole second ties (even fewer ms): earlier
+            // record, its date and badge stand.
+            PersonalBests.Outcome o3 = pb.applySolve(7, 4, false,
+                    272_100, t + 2000, false, 2, 1, 0, false);
+            if (o3.kind != PersonalBests.OUTCOME_TIED || o3.isRecord()
+                    || pb.get(7, 4, false).timeMs != 272_400
+                    || pb.get(7, 4, false).timestamp != t
+                    || !pb.get(7, 4, false).clean) {
+                System.out.println("FAIL pb tie keeps earlier"); failures++;
+            }
+            // Faster whole second beats it; assisted (hints/hearts)
+            // still counts and is badged assisted.
+            PersonalBests.Outcome o4 = pb.applySolve(7, 4, false,
+                    271_900, t + 3000, false, 1, 1, 0, false);
+            if (o4.kind != PersonalBests.OUTCOME_NEW_RECORD
+                    || !o4.isRecord() || o4.clean
+                    || o4.previousTimeMs != 272_400
+                    || !o4.previousClean
+                    || pb.get(7, 4, false).timeMs != 271_900
+                    || pb.get(7, 4, false).clean
+                    || !"assisted".equals(pb.get(7, 4, false).badge())
+                    || pb.get(7, 4, false).hints != 1
+                    || pb.get(7, 4, false).heartsLost != 1) {
+                System.out.println("FAIL pb new assisted record"); failures++;
+            }
+            // Autofinished COUNTS in Normal (Captain's call): a
+            // faster Finish-it solve takes the record, badged
+            // autofinished and never clean; it can also seed an
+            // empty cell.
+            PersonalBests.Outcome o5 = pb.applySolve(7, 4, false,
+                    240_000, t + 4000, false, 0, 0, 0, true);
+            PersonalBests.Outcome o6 = pb.applySolve(9, 5, false,
+                    600_000, t + 4000, true, 0, 0, 0, true);
+            if (o5.kind != PersonalBests.OUTCOME_NEW_RECORD
+                    || !o5.isRecord() || !o5.autofinished || o5.clean
+                    || !"autofinished".equals(o5.badge())
+                    || pb.get(7, 4, false).timeMs != 240_000
+                    || !pb.get(7, 4, false).autofinished
+                    || pb.get(7, 4, false).clean
+                    || o6.kind != PersonalBests.OUTCOME_FIRST
+                    || pb.get(9, 5, false) == null
+                    || !pb.get(9, 5, false).autofinished
+                    || pb.get(9, 5, false).clean) {
+                System.out.println("FAIL pb autofinished counts"); failures++;
+            }
+            // Zen is a separate grid: same cell, independent
+            // record; a slow Zen solve never touches Normal and
+            // a fast Zen solve does not beat the Normal best.
+            PersonalBests.Outcome z1 = pb.applySolve(7, 4, true,
+                    500_000, t + 5000, true, 0, 0, 0, false);
+            PersonalBests.Outcome z2 = pb.applySolve(7, 4, true,
+                    100_000, t + 6000, false, 9, 0, 0, true);
+            if (z1.kind != PersonalBests.OUTCOME_FIRST || !z1.zen
+                    || z2.kind != PersonalBests.OUTCOME_NEW_RECORD
+                    || pb.get(7, 4, true).timeMs != 100_000
+                    || !pb.get(7, 4, true).autofinished
+                    || pb.get(7, 4, false).timeMs != 240_000
+                    || pb.count(false) != 2 || pb.count(true) != 1
+                    || pb.fastestOverall(false).timeMs != 240_000
+                    || pb.fastestOverall(true).timeMs != 100_000) {
+                System.out.println("FAIL pb zen separate"); failures++;
+            }
+            // Clean final attempt after a restart reads assisted.
+            PersonalBests.Outcome o7 = pb.applySolve(5, 1, false,
+                    42_000, t + 7000, true, 0, 0, 2, false);
+            if (o7.kind != PersonalBests.OUTCOME_FIRST || o7.clean
+                    || pb.get(5, 1, false).clean
+                    || pb.get(5, 1, false).restarts != 2
+                    || pb.fastestOverall(false).size != 5) {
+                System.out.println("FAIL pb restarted assisted"); failures++;
+            }
+            // Encode/decode round-trip (both grids) + corrupt empty.
+            PersonalBests pbBack = PersonalBests.decode(pb.encode());
+            if (pbBack.count() != pb.count()
+                    || pbBack.get(7, 4, false).timeMs != 240_000
+                    || !pbBack.get(7, 4, false).autofinished
+                    || pbBack.get(7, 4, true).timeMs != 100_000
+                    || pbBack.get(5, 1, false).restarts != 2
+                    || PersonalBests.decode("garbage").count() != 0
+                    || PersonalBests.decode("1;7,4,0,abc,1,1,0,0,0,0")
+                            .count() != 0
+                    || PersonalBests.decode(null).count() != 0
+                    || PersonalBests.decode("").count() != 0) {
+                System.out.println("FAIL pb encode/decode"); failures++;
+            }
+            // Outcome encode/decode (snapshot replay) + corrupt.
+            PersonalBests.Outcome oBack =
+                    PersonalBests.Outcome.decode(z2.encode());
+            if (oBack == null
+                    || oBack.kind != PersonalBests.OUTCOME_NEW_RECORD
+                    || !oBack.zen || !oBack.autofinished || oBack.clean
+                    || oBack.previousTimeMs != 500_000
+                    || PersonalBests.Outcome.decode("x") != null
+                    || PersonalBests.Outcome.decode("") != null
+                    || PersonalBests.Outcome.decode(null) != null) {
+                System.out.println("FAIL pb outcome round-trip"); failures++;
+            }
+            // Backfill from history: fastest per cell per mode;
+            // autofinished rows count; abandoned/restarted rows
+            // excluded; equal-second keeps earliest date;
+            // restarted solve badged assisted. Rows with the
+            // v1.17 zen flag land in Zen; legacy rows (no flag,
+            // zen=false) land in Normal even if played in Zen —
+            // the documented migration limit.
+            java.util.List<Stats.Record> hist = new java.util.ArrayList<>();
+            hist.add(new Stats.Record(t, "endless", 1, 7, 4,
+                    Stats.RESULT_SOLVED, 300_000, 330_000,
+                    0, 0, 0, 0, 0, true)); // legacy: Normal
+            hist.add(new Stats.Record(t + 10_000, "daily", 20261210,
+                    7, 4, Stats.RESULT_SOLVED, 280_500, 330_000,
+                    1, 1, 0, 1, 0, false));
+            hist.add(new Stats.Record(t + 20_000, "endless", 2, 7, 4,
+                    Stats.RESULT_SOLVED, 280_900, 330_000,
+                    0, 0, 0, 0, 0, true)); // tie sec, later: loses
+            hist.add(new Stats.Record(t + 30_000, "endless", 3, 7, 4,
+                    Stats.RESULT_SOLVED, 260_000, 330_000,
+                    0, 0, 0, 0, 0, false, true)); // autofinished: counts
+            hist.add(new Stats.Record(t + 40_000, "endless", 4, 7, 4,
+                    Stats.RESULT_ABANDONED, 10_000, 330_000,
+                    0, 0, 0, 0, 0, false));
+            hist.add(new Stats.Record(t + 50_000, "endless", 5, 9, 5,
+                    Stats.RESULT_SOLVED, 600_000, 825_000,
+                    0, 0, 0, 0, 1, true)); // restarted: assisted
+            hist.add(new Stats.Record(t + 60_000, "endless", 6, 9, 5,
+                    Stats.RESULT_RESTARTED, 10_000, 825_000,
+                    3, 0, 0, 3, 0, false));
+            hist.add(new Stats.Record(t + 70_000, "endless", 7, 7, 4,
+                    Stats.RESULT_SOLVED, 150_000, 330_000,
+                    0, 5, 0, 0, 0, false, false, true)); // Zen row
+            PersonalBests filled = PersonalBests.fromHistory(hist);
+            if (filled.count(false) != 2 || filled.count(true) != 1
+                    || filled.get(7, 4, false).timeMs != 260_000
+                    || !filled.get(7, 4, false).autofinished
+                    || filled.get(7, 4, true).timeMs != 150_000
+                    || filled.get(9, 5, false).timeMs != 600_000
+                    || filled.get(9, 5, false).clean
+                    || filled.get(9, 5, true) != null) {
+                System.out.println("FAIL pb backfill"); failures++;
+            }
+            // Merging the same history again changes nothing
+            // (idempotent migration / heal on every launch), and
+            // a faster live record is never clobbered by backfill.
+            PersonalBests live = new PersonalBests();
+            live.applySolve(7, 4, false, 200_000, t + 99_000,
+                    true, 0, 0, 0, false);
+            if (filled.mergeHistory(hist) != 0
+                    || live.mergeHistory(hist) != 2 // 9x5 + Zen 7x4 fill
+                    || live.get(7, 4, false).timeMs != 200_000) {
+                System.out.println("FAIL pb backfill idempotent"); failures++;
+            }
+            // History zen flag round-trips; legacy 15-field rows
+            // decode as Normal.
+            Stats.Record zenRec = new Stats.Record(t, "endless", 1,
+                    7, 4, Stats.RESULT_SOLVED, 100_000, 330_000,
+                    0, 0, 0, 0, 0, false, false, true);
+            java.util.List<Stats.Record> zenBack = Stats.parseLog(
+                    Stats.appendToLog("", zenRec));
+            String legacy15 = t + ",endless,1,7,4,0,100000,330000"
+                    + ",0,0,0,0,0,1,0";
+            java.util.List<Stats.Record> legacyBack =
+                    Stats.parseLog(legacy15);
+            if (zenBack.size() != 1 || !zenBack.get(0).zen
+                    || legacyBack.size() != 1 || legacyBack.get(0).zen
+                    || !legacyBack.get(0).clean) {
+                System.out.println("FAIL pb history zen flag"); failures++;
+            }
+            // zenUsed sticks on the attempt and survives the
+            // snapshot; reset clears it.
+            AttemptTracker zat = new AttemptTracker();
+            zat.reset();
+            zat.zenUsed = true;
+            if (!zat.zenUsed) {
+                System.out.println("FAIL pb zenUsed"); failures++;
+            }
+            zat.reset();
+            if (zat.zenUsed) {
+                System.out.println("FAIL pb zenUsed reset"); failures++;
+            }
+            // Reset wipes both grids; pref key is in the wipe list.
+            boolean keyListed = false;
+            for (String k : Stats.RESET_PREF_KEYS)
+                if (PersonalBests.PREF_KEY.equals(k)) keyListed = true;
+            filled.reset();
+            if (!keyListed || filled.count() != 0
+                    || filled.fastestOverall(false) != null
+                    || filled.fastestOverall(true) != null) {
+                System.out.println("FAIL pb reset"); failures++;
+            }
+            // GameState v5 round-trips outcome + zenUsed; legacy
+            // v4 save (no outcome/zenUsed) still decodes.
+            GameState pg = new GameState();
+            pg.level = 41; pg.n = 7; pg.grade = 4; pg.hearts = 3;
+            pg.state = new int[7][7];
+            pg.boardDone = pg.boardSolved = true;
+            pg.attempt.recorded = true;
+            pg.attempt.zenUsed = true;
+            pg.recordOutcome = z2.encode();
+            GameState pgBack = GameState.decode(pg.encode());
+            if (pgBack == null || !z2.encode().equals(pgBack.recordOutcome)
+                    || !pgBack.attempt.zenUsed || !pgBack.boardSolved) {
+                System.out.println("FAIL pb snapshot v5"); failures++;
+            }
+            String legacyV4 = "4|0|41|0|0|7|4|3|-1|-1|0|0|1|1|0|0|0|1"
+                    + "|271900|58100|0|330000|1,1,0,1,1,9,1,0|1"
+                    + "|0;-1;-1;-1;;;" + "|" + "0".repeat(49) + "|0";
+            GameState legacy4 = GameState.decode(legacyV4);
+            if (legacy4 == null || legacy4.recordOutcome != null
+                    || legacy4.attempt.zenUsed || !legacy4.boardSolved) {
+                System.out.println("FAIL pb legacy v4 snapshot"); failures++;
+            }
+            System.out.println("personal bests tests done");
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

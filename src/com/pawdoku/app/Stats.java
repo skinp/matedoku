@@ -33,7 +33,7 @@ public class Stats {
      * legacy solved total that feeds stats; level itself is kept.
      */
     public static final String[] RESET_PREF_KEYS = {
-            "statsAgg", "statsLog", "completed",
+            "statsAgg", "statsLog", "completed", PersonalBests.PREF_KEY,
             "dailyStreak", "dailyBestStreak", "lastDailyDone"
     };
 
@@ -75,6 +75,8 @@ public class Stats {
         public int restarts;      // prior restarts of this same board
         public boolean clean;
         public boolean autofinished; // v1.15 Finish it; never clean
+        public boolean zen; // v1.17: Zen touched this attempt;
+                            // pre-v1.17 rows have no flag (Normal)
 
         public Record() { }
 
@@ -84,13 +86,23 @@ public class Stats {
                       int restarts, boolean clean) {
             this(ts, mode, level, size, grade, result, timeMs, parMs,
                     heartsLost, hintsSpent, draftsUsed, strikes,
-                    restarts, clean, false);
+                    restarts, clean, false, false);
         }
 
         public Record(long ts, String mode, int level, int size, int grade,
                       int result, long timeMs, long parMs, int heartsLost,
                       int hintsSpent, int draftsUsed, int strikes,
                       int restarts, boolean clean, boolean autofinished) {
+            this(ts, mode, level, size, grade, result, timeMs, parMs,
+                    heartsLost, hintsSpent, draftsUsed, strikes,
+                    restarts, clean, autofinished, false);
+        }
+
+        public Record(long ts, String mode, int level, int size, int grade,
+                      int result, long timeMs, long parMs, int heartsLost,
+                      int hintsSpent, int draftsUsed, int strikes,
+                      int restarts, boolean clean, boolean autofinished,
+                      boolean zen) {
             this.timestamp = ts; this.mode = mode; this.level = level;
             this.size = size; this.grade = grade; this.result = result;
             this.timeMs = timeMs; this.parMs = parMs;
@@ -98,6 +110,7 @@ public class Stats {
             this.draftsUsed = draftsUsed; this.strikes = strikes;
             this.restarts = restarts;
             this.autofinished = autofinished;
+            this.zen = zen;
             // Autofinished is never clean, whatever the caller said.
             this.clean = clean && !autofinished;
         }
@@ -107,15 +120,17 @@ public class Stats {
                     + grade + "," + result + "," + timeMs + "," + parMs + ","
                     + heartsLost + "," + hintsSpent + "," + draftsUsed + ","
                     + strikes + "," + restarts + "," + (clean ? 1 : 0)
-                    + "," + (autofinished ? 1 : 0);
+                    + "," + (autofinished ? 1 : 0)
+                    + "," + (zen ? 1 : 0);
         }
 
         static Record decode(String line) {
             try {
                 String[] f = line.split(",");
                 // 14 fields pre-v1.15 (autofinished defaults false),
-                // 15 from v1.15 on.
-                if (f.length != 14 && f.length != 15) return null;
+                // 15 from v1.15, 16 from v1.17 (zen defaults
+                // false = Normal for older rows).
+                if (f.length < 14 || f.length > 16) return null;
                 Record r = new Record();
                 r.timestamp = Long.parseLong(f[0]);
                 r.mode = f[1];
@@ -130,7 +145,8 @@ public class Stats {
                 r.draftsUsed = Integer.parseInt(f[10]);
                 r.strikes = Integer.parseInt(f[11]);
                 r.restarts = Integer.parseInt(f[12]);
-                r.autofinished = f.length == 15 && "1".equals(f[14]);
+                r.autofinished = f.length >= 15 && "1".equals(f[14]);
+                r.zen = f.length == 16 && "1".equals(f[15]);
                 r.clean = "1".equals(f[13]) && !r.autofinished;
                 return r;
             } catch (Exception e) {

@@ -3,6 +3,44 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.17 (versionCode 18) — 2026-12-11
+
+Personal-bests release. Grades, par times, and daily seeding unchanged;
+still zero permissions.
+
+- **Personal bests / records** (new pure-logic `PersonalBests.java`):
+  fastest eligible solve per board size (5×5–9×9) × grade (Easy–Master)
+  × mode, with **Normal and Zen in separate grids, never mixed**; Daily
+  and Endless solves share a grid within their mode. Grids live in
+  Stats → Records, and the completion card / share text badge a first
+  record, a new record, or a tie.
+- **What counts:** assisted solves count — hints spent, hearts lost,
+  mistakes, and restarts of the same board do not disqualify a solve.
+  Finish-it (autofinished) solves count in Normal, badged
+  **autofinished** and never clean. A record is badged **clean** only
+  for a clean, never-restarted solve, otherwise **assisted**. A board
+  Zen touched at any point during the attempt counts as Zen, even if
+  Zen is toggled back off before the last Mate
+  (`AttemptTracker.zenUsed`). Comparison is by whole seconds: matching
+  the standing best ties it and the earlier record (date and badge)
+  stands.
+- **Persistence + backfill:** records are stored separately from the
+  capped history log, so a record survives its history row ageing out,
+  and the grids are backfilled/healed from the history log on upgrade.
+  Migration limit: history rows written before 1.17 carry no Zen flag,
+  so those solves backfill into Normal even if played in Zen; rows from
+  1.17 on carry the flag (`Stats.Record.zen`, 16-field log rows) and
+  backfill into their true grid. Stats reset clears the records too.
+- **Snapshot codec v5** persists the attempt's Zen-touched flag and the
+  solved board's record outcome, so reopening a locked Daily result
+  replays the same record badge. v4 and earlier saves still decode: a
+  reopened solved board shows the standing best without claiming a new
+  record.
+- Harness coverage for first/record/tie detection, assisted and
+  autofinished badges, Normal/Zen separation, backfill (including
+  legacy no-Zen-flag rows), encode/decode round-trips, and v4-save
+  migration.
+
 ## 1.16 (versionCode 17) — 2026-12-11
 
 Hint-ladder release. Grades, par times, and daily seeding unchanged;

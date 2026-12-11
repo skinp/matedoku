@@ -55,6 +55,10 @@ import java.util.concurrent.Executors;
  * per nudge -> elimination -> reveal ladder; hints never cost a
  * heart. Hearts are for wrong Mates (plus the opt-in timer
  * strike) only.
+ * Personal bests (v1.17, see PersonalBests): fastest eligible
+ * solve per size x grade x mode — Normal (Finish it counts,
+ * badged autofinished, never clean) and Zen in separate grids;
+ * Daily + Endless together within a mode.
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
@@ -166,6 +170,10 @@ public class MainActivity extends Activity {
     boolean generating;
     // ---- stats: current-attempt tracking (see Stats.java) ----
     Stats.Aggregates stats;
+    // v1.17 personal bests + this solved board's record outcome
+    // (persisted in the board snapshot so View result replays it).
+    PersonalBests personalBests = new PersonalBests();
+    PersonalBests.Outcome recordOutcome;
     final AttemptTracker attempt = new AttemptTracker();
     int boardRestarts;
     private final UndoStack undoStack = new UndoStack();
@@ -193,6 +201,17 @@ public class MainActivity extends Activity {
         finishEnabled = prefs.getBoolean(AutoFinish.PREF_KEY,
                 AutoFinish.DEFAULT_ENABLED);
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
+        // Personal bests: load the grids, then backfill/heal
+        // them from the history log (pre-v1.17 rows carry no Zen
+        // flag and land in Normal — see PersonalBests). Persist
+        // when the key is new or the backfill changed a cell, so
+        // records outlive their capped history rows.
+        personalBests = PersonalBests.decode(
+                prefs.getString(PersonalBests.PREF_KEY, null));
+        int backfilled = personalBests.mergeHistory(
+                Stats.parseLog(prefs.getString("statsLog", "")));
+        if (backfilled > 0 || !prefs.contains(PersonalBests.PREF_KEY))
+            persistPersonalBests();
         if (!prefs.contains("statsAgg") && completed > 0) {
             // Pre-v1.4 solves: grade/time unknown, kept as a legacy total
             // so progression isn't lost in the upgrade.
@@ -1307,6 +1326,21 @@ public class MainActivity extends Activity {
                 "Flame by the board: daily streak in Daily, solve "
                 + "streak in Endless.");
 
+        col.addView(sectionLabel("RECORDS"));
+        infoRow(col, IconView.STATS, "Personal bests",
+                "Your fastest solve for each board size \u00D7 "
+                + "grade, Daily and Endless together \u2014 the "
+                + "full grids live in Stats \u2192 Records. "
+                + "Normal and Zen keep separate records, never "
+                + "mixed: a board Zen touched at any point counts "
+                + "as Zen. In Normal, Finish it solves count too, "
+                + "badged autofinished (never clean). Hints, "
+                + "hearts lost and restarts still count; a record "
+                + "is badged clean only for a clean, "
+                + "never-restarted solve, otherwise assisted. "
+                + "Matching your best to the second ties it "
+                + "\u2014 the earlier record stands.");
+
         col.addView(sectionLabel("TOOLS"));
         infoRow(col, IconView.HINT, "Hint ladder \u2014 3 credits",
                 "Hints have their own budget: 3 ladders per board "
@@ -1342,7 +1376,9 @@ public class MainActivity extends Activity {
                 + "the tools. Tap it and the last Mates place "
                 + "themselves, no heart cost. The solve still counts "
                 + "(streak and daily included) but it is marked "
-                + "autofinished and is not a clean solve. Hidden in "
+                + "autofinished and is not a clean solve, but it "
+                + "still counts for Normal personal bests, badged "
+                + "autofinished. Hidden in "
                 + "Draft mode; turn it off in Settings \u2192 Finish it.");
 
         col.addView(sectionLabel("GRADES"));
@@ -1414,6 +1450,9 @@ public class MainActivity extends Activity {
             col.addView(sectionLabel("ZEN MODE"));
             choiceRow(col, new String[]{"Off", "On"}, zen ? 1 : 0, pos -> {
                 zen = pos == 1;
+                // Zen touching this attempt makes its record a
+                // Zen record, even if toggled back off (v1.17).
+                if (zen && !boardDone) attempt.zenUsed = true;
                 save();
                 // Toggling Zen pauses/resumes the countdown in place;
                 // elapsed and remaining are preserved, never reset.
@@ -1421,7 +1460,8 @@ public class MainActivity extends Activity {
                 fill[0].run();
             });
             helperText(col, "No hearts, unlimited hints, "
-                    + "no timer pressure.");
+                    + "no timer pressure. Boards Zen touches set "
+                    + "Zen records, separate from Normal.");
 
             col.addView(sectionLabel("TIMER"));
             choiceRow(col, new String[]{"Soft par", "Hard limit", "Strike"},
@@ -1751,6 +1791,9 @@ public class MainActivity extends Activity {
         g.attempt.actions = attempt.actions;
         g.attempt.recorded = attempt.recorded;
         g.attempt.autofinished = attempt.autofinished;
+        g.attempt.zenUsed = attempt.zenUsed;
+        g.recordOutcome = recordOutcome == null
+                ? null : recordOutcome.encode();
         g.undoEntries.addAll(undoStack.entriesOldestFirst());
         prefs.edit().putString(snapshotKey(), g.encode())
                 .putBoolean("lastModeDaily", dailyMode).apply();
@@ -1807,6 +1850,14 @@ public class MainActivity extends Activity {
         attempt.actions = g.attempt.actions;
         attempt.recorded = g.attempt.recorded;
         attempt.autofinished = g.attempt.autofinished;
+        attempt.zenUsed = g.attempt.zenUsed;
+        recordOutcome = PersonalBests.Outcome.decode(g.recordOutcome);
+        // Playing on in Zen makes this a Zen attempt; a legacy
+        // solved board (no stored outcome) takes its mode from
+        // the snapshot's Zen flag as the best available guess.
+        if (zen && !boardDone) attempt.zenUsed = true;
+        if (boardSolved && g.zen && recordOutcome == null)
+            attempt.zenUsed = true;
         undoStack.restoreAll(g.undoEntries);
         recountCats();
         long par = Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L;
@@ -1863,6 +1914,7 @@ public class MainActivity extends Activity {
                 attempt.drafts = r.draftsUsed;
                 attempt.strikes = r.strikes;
                 attempt.autofinished = r.autofinished;
+                attempt.zenUsed = r.zen;
                 boardRestarts = r.restarts;
                 break;
             }
@@ -1879,7 +1931,8 @@ public class MainActivity extends Activity {
         Stats.Record r = new Stats.Record(System.currentTimeMillis(),
                 "endless", g.level, g.n, g.grade, Stats.RESULT_ABANDONED,
                 g.elapsedMs, g.parMs, g.attempt.heartsLost, g.attempt.hints,
-                g.attempt.drafts, g.attempt.strikes, g.boardRestarts, false);
+                g.attempt.drafts, g.attempt.strikes, g.boardRestarts,
+                false, false, g.attempt.zenUsed);
         stats.add(r);
         String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
         prefs.edit().putString("statsLog", log).apply();
@@ -2904,6 +2957,7 @@ public class MainActivity extends Activity {
         deltaText.setGravity(Gravity.CENTER);
         deltaText.setPadding(0, dp(2), 0, dp(4));
         col.addView(deltaText);
+        addRecordStrip(col, grade, elapsed);
 
         // time vs par bar
         col.addView(sectionLabel("TIME VS PAR"));
@@ -2990,6 +3044,13 @@ public class MainActivity extends Activity {
     private void resetAttempt() {
         timer.clearElapsed(); // fresh attempt
         attempt.reset();
+        attempt.zenUsed = zen; // dealt/restarted in Zen = Zen board
+        recordOutcome = null; // no record judged for this board yet
+    }
+
+    private void persistPersonalBests() {
+        prefs.edit().putString(PersonalBests.PREF_KEY,
+                personalBests.encode()).apply();
     }
 
     /**
@@ -3001,15 +3062,29 @@ public class MainActivity extends Activity {
         if (puzzle == null || !attempt.shouldRecord(result, timer.elapsedMs))
             return;
         boolean clean = result == Stats.RESULT_SOLVED && attempt.isClean();
-        Stats.Record r = new Stats.Record(System.currentTimeMillis(),
+        long now = System.currentTimeMillis();
+        Stats.Record r = new Stats.Record(now,
                 dailyMode ? "daily" : "endless",
                 dailyMode ? dailyDateInt : level,
                 puzzle.n, puzzle.grade(), result,
                 timer.elapsedMs, timer.parMs, attempt.heartsLost, attempt.hints,
                 attempt.drafts, attempt.strikes, boardRestarts, clean,
                 attempt.autofinished
-                        && result == Stats.RESULT_SOLVED);
+                        && result == Stats.RESULT_SOLVED,
+                attempt.zenUsed);
         stats.add(r);
+        if (result == Stats.RESULT_SOLVED) {
+            // Judge the personal best once, here, and keep the
+            // outcome with the board (snapshot) so reopening the
+            // result replays the same badge instead of re-judging
+            // against the record this solve may have just set.
+            recordOutcome = personalBests.applySolve(puzzle.n,
+                    puzzle.grade(), attempt.zenUsed,
+                    timer.elapsedMs, now, clean,
+                    attempt.hints, attempt.heartsLost, boardRestarts,
+                    attempt.autofinished);
+            persistPersonalBests();
+        }
         String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
         prefs.edit().putString("statsLog", log).apply();
         persistStats();
@@ -3031,7 +3106,7 @@ public class MainActivity extends Activity {
         AlertDialog dialog = showPausedDialog(new AlertDialog.Builder(this)
                 .setTitle("Reset stats?")
                 .setMessage("This permanently wipes your local Matedoku stats:\n"
-                        + "• Board records and history\n"
+                        + "• Board records, personal bests and history\n"
                         + "• Aggregates, mastery, and time-vs-par\n"
                         + "• Solve and daily streaks\n"
                         + "• Milestones and solved totals\n\n"
@@ -3048,12 +3123,16 @@ public class MainActivity extends Activity {
 
     private void resetStats() {
         stats.reset();
+        personalBests.reset();
+        recordOutcome = null;
         completed = 0;
         SharedPreferences.Editor editor = prefs.edit();
         for (String key : Stats.RESET_PREF_KEYS) editor.remove(key);
         // Store an explicit empty aggregate (rather than leaving the key
         // absent) so the pre-v1.4 legacy migration can never re-seed it.
         editor.putString("statsAgg", stats.encode())
+                .putString(PersonalBests.PREF_KEY,
+                        personalBests.encode())
                 .putInt("completed", 0);
         editor.commit();
 
@@ -3087,6 +3166,292 @@ public class MainActivity extends Activity {
     private static String fmtDate(long ts) {
         return ts == 0 ? "—" : new java.text.SimpleDateFormat("yyyy-MM-dd",
                 java.util.Locale.US).format(new java.util.Date(ts));
+    }
+
+    /** Short record date for a grid cell: "Dec 11" (year added
+     *  when it is not the current year; full date is in the
+     *  cell's content description). */
+    private static String fmtShortDate(long ts) {
+        if (ts == 0) return "\u2014";
+        java.util.Calendar then = java.util.Calendar.getInstance();
+        then.setTimeInMillis(ts);
+        int year = then.get(java.util.Calendar.YEAR);
+        int thisYear = java.util.Calendar.getInstance()
+                .get(java.util.Calendar.YEAR);
+        return new java.text.SimpleDateFormat(
+                year == thisYear ? "MMM d" : "MMM d, yy",
+                java.util.Locale.US).format(new java.util.Date(ts));
+    }
+
+    /**
+     * Personal-best strip on the completion card (v1.17): new /
+     * first-recorded badge with previous vs new, tie, or the
+     * standing best to beat, labelled Normal or Zen. Uses the
+     * outcome judged when the solve was recorded; a solved board
+     * from before v1.17 (no stored outcome) shows the standing
+     * best without claiming a new record.
+     */
+    private void addRecordStrip(LinearLayout col, int grade,
+                                long elapsed) {
+        PersonalBests.Outcome o = recordOutcome;
+        if (o == null || o.size != puzzle.n || o.grade != grade
+                || o.timeMs / 1000 != elapsed / 1000) {
+            PersonalBests.Entry best = personalBests.get(
+                    puzzle.n, grade, attempt.zenUsed);
+            o = new PersonalBests.Outcome(
+                    PersonalBests.OUTCOME_NONE,
+                    puzzle.n, grade, attempt.zenUsed,
+                    attempt.autofinished, elapsed, 0,
+                    attempt.isClean() && boardRestarts == 0,
+                    best == null ? 0 : best.timeMs,
+                    best == null ? 0 : best.timestamp,
+                    best != null && best.clean,
+                    best != null && best.autofinished);
+        }
+        String cell = o.size + "\u00D7" + o.size + " "
+                + Puzzle.gradeName(o.grade) + " \u00B7 "
+                + PersonalBests.modeName(o.zen);
+        String title, detail;
+        int stroke;
+        switch (o.kind) {
+            case PersonalBests.OUTCOME_FIRST:
+                title = "\uD83C\uDFC6 First recorded " + cell + " solve";
+                detail = "Personal best set: " + fmtTime(o.timeMs)
+                        + " \u00B7 " + o.badge()
+                        + (o.clean || o.autofinished ? ""
+                                : " (hints/hearts still count)");
+                stroke = 0xFFA6D189;
+                break;
+            case PersonalBests.OUTCOME_NEW_RECORD:
+                title = "\uD83C\uDFC6 New personal best \u2014 " + cell;
+                detail = fmtTime(o.timeMs) + " beats "
+                        + fmtTime(o.previousTimeMs) + " by "
+                        + fmtTime((o.previousTimeMs / 1000
+                                - o.timeMs / 1000) * 1000)
+                        + " \u00B7 " + o.badge();
+                stroke = 0xFFA6D189;
+                break;
+            case PersonalBests.OUTCOME_TIED:
+                title = "\uD83E\uDD1D Tied your personal best \u2014 "
+                        + cell;
+                detail = fmtTime(o.timeMs) + " matches the standing "
+                        + "best \u00B7 " + o.badge()
+                        + " solve \u00B7 earlier record stands";
+                stroke = BLUE;
+                break;
+            default:
+                title = "Personal best \u2014 " + cell;
+                if (o.previousTimeMs == 0) {
+                    detail = "No eligible personal best recorded "
+                            + "for this cell yet.";
+                } else if (elapsed / 1000
+                        == o.previousTimeMs / 1000) {
+                    detail = "Standing best: "
+                            + fmtTime(o.previousTimeMs) + " \u00B7 "
+                            + o.previousBadge()
+                            + " \u00B7 set "
+                            + fmtDate(o.previousTimestamp);
+                } else {
+                    detail = "Best remains "
+                            + fmtTime(o.previousTimeMs) + " \u00B7 "
+                            + o.previousBadge()
+                            + " \u00B7 "
+                            + fmtTime((elapsed / 1000
+                                    - o.previousTimeMs / 1000) * 1000)
+                            + " to beat";
+                }
+                stroke = SURFACE0;
+                break;
+        }
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        card.setBackground(rounded(MANTLE, 14, stroke));
+        card.setContentDescription(title + ". " + detail);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(INK);
+        t.setGravity(Gravity.CENTER);
+        card.addView(t);
+        TextView d = new TextView(this);
+        d.setText(detail);
+        d.setTextSize(13);
+        d.setTextColor(SUBTEXT);
+        d.setGravity(Gravity.CENTER);
+        d.setPadding(0, dp(2), 0, 0);
+        card.addView(d);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(8), dp(16), dp(4));
+        col.addView(card, lp);
+    }
+
+    /**
+     * Stats \u2192 Records (v1.17): Normal and Zen personal-best
+     * grids, shown as two clearly labelled sets and never
+     * mixed. Each cell: best time, date, clean / assisted /
+     * autofinished badge; empty cells muted. Normal includes
+     * Finish it solves (badged autofinished, never clean).
+     */
+    private void addRecordsSection(LinearLayout col) {
+        col.addView(sectionLabel("RECORDS \u2014 PERSONAL BESTS"));
+        helperText(col, "Fastest solve per size \u00D7 grade \u00B7 "
+                + "Daily + Endless \u00B7 Normal and Zen separate.");
+        addRecordsGrid(col, false);
+        addRecordsGrid(col, true);
+    }
+
+    private void addRecordsGrid(LinearLayout col, boolean zen) {
+        String mode = PersonalBests.modeName(zen);
+        TextView head = new TextView(this);
+        head.setText(zen ? "\uD83E\uDDD8 ZEN RECORDS" : "\u2693 NORMAL RECORDS");
+        head.setTextSize(14);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextColor(INK);
+        head.setPadding(dp(20), dp(12), dp(20), dp(2));
+        col.addView(head);
+        PersonalBests.Entry overall =
+                personalBests.fastestOverall(zen);
+        helperText(col, zen
+                ? "Boards Zen touched at any point land here."
+                : "Finish it counts here, badged autofinished.");
+        helperText(col, overall == null
+                ? "No " + mode + " records yet \u2014 solve a board "
+                        + "and its cell fills in, Captain."
+                : "Fastest " + mode + " overall: "
+                        + fmtTime(overall.timeMs) + " \u00B7 "
+                        + overall.size + "\u00D7" + overall.size + " "
+                        + Puzzle.gradeName(overall.grade) + " \u00B7 "
+                        + overall.badge() + " \u00B7 set "
+                        + fmtDate(overall.timestamp));
+        LinearLayout gridCard = new LinearLayout(this);
+        gridCard.setOrientation(LinearLayout.VERTICAL);
+        gridCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+        gridCard.setBackground(rounded(MANTLE, 14, SURFACE0));
+        gridCard.setContentDescription(mode + " personal bests grid");
+        String[] gradeShort = {"Easy", "Med", "Hard", "Expert",
+                "Master"};
+        LinearLayout headRow = new LinearLayout(this);
+        TextView corner = new TextView(this);
+        corner.setText("");
+        headRow.addView(corner, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.62f));
+        for (int g = 1; g <= 5; g++) {
+            TextView h = new TextView(this);
+            h.setText(gradeShort[g - 1]);
+            h.setTextSize(11);
+            h.setTypeface(Typeface.DEFAULT_BOLD);
+            h.setTextColor(CRUST);
+            h.setGravity(Gravity.CENTER);
+            h.setSingleLine(true);
+            h.setPadding(0, dp(4), 0, dp(4));
+            h.setBackground(rounded(gradeColor(g), 8, 0));
+            h.setContentDescription(Puzzle.gradeName(g));
+            LinearLayout.LayoutParams hLp =
+                    new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            hLp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            headRow.addView(h, hLp);
+        }
+        gridCard.addView(headRow);
+        for (int n = 5; n <= 9; n++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView sizeLabel = new TextView(this);
+            sizeLabel.setText(n + "\u00D7" + n);
+            sizeLabel.setTextSize(12);
+            sizeLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            sizeLabel.setTextColor(INK);
+            sizeLabel.setGravity(Gravity.CENTER);
+            sizeLabel.setSingleLine(true);
+            sizeLabel.setPadding(0, dp(6), 0, dp(6));
+            sizeLabel.setBackground(rounded(SURFACE0, 8, 0));
+            LinearLayout.LayoutParams sLp =
+                    new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            0.62f);
+            sLp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            row.addView(sizeLabel, sLp);
+            for (int g = 1; g <= 5; g++) {
+                PersonalBests.Entry e = personalBests.get(n, g, zen);
+                LinearLayout cellView = new LinearLayout(this);
+                cellView.setOrientation(LinearLayout.VERTICAL);
+                cellView.setGravity(Gravity.CENTER);
+                cellView.setPadding(dp(2), dp(5), dp(2), dp(5));
+                cellView.setMinimumHeight(dp(54));
+                if (e == null) {
+                    cellView.setBackground(rounded(SURFACE0, 8, 0));
+                    TextView empty = new TextView(this);
+                    empty.setText("\u2014");
+                    empty.setTextSize(15);
+                    empty.setTextColor(SUBTEXT);
+                    empty.setGravity(Gravity.CENTER);
+                    cellView.addView(empty);
+                    cellView.setContentDescription(mode + ", " + n
+                            + " by " + n + " "
+                            + Puzzle.gradeName(g)
+                            + ", no record yet");
+                } else {
+                    cellView.setBackground(rounded(SURFACE0, 8,
+                            gradeColor(g)));
+                    TextView time = new TextView(this);
+                    time.setText(fmtTime(e.timeMs));
+                    time.setTextSize(15);
+                    time.setTypeface(Typeface.DEFAULT_BOLD);
+                    time.setTextColor(INK);
+                    time.setGravity(Gravity.CENTER);
+                    time.setSingleLine(true);
+                    time.setIncludeFontPadding(false);
+                    cellView.addView(time);
+                    TextView date = new TextView(this);
+                    date.setText(fmtShortDate(e.timestamp));
+                    date.setTextSize(10);
+                    date.setTextColor(SUBTEXT);
+                    date.setGravity(Gravity.CENTER);
+                    date.setSingleLine(true);
+                    date.setIncludeFontPadding(false);
+                    cellView.addView(date);
+                    TextView badge = new TextView(this);
+                    badge.setText(e.shortBadge());
+                    badge.setTextSize(10);
+                    badge.setTypeface(Typeface.DEFAULT_BOLD);
+                    badge.setTextColor(e.clean ? 0xFFA6D189
+                            : e.autofinished ? BLUE : 0xFFEF9F76);
+                    badge.setGravity(Gravity.CENTER);
+                    badge.setSingleLine(true);
+                    badge.setIncludeFontPadding(false);
+                    cellView.addView(badge);
+                    cellView.setContentDescription(mode + ", " + n
+                            + " by " + n + " "
+                            + Puzzle.gradeName(g)
+                            + " personal best "
+                            + fmtTime(e.timeMs) + ", " + e.badge()
+                            + ", set " + fmtDate(e.timestamp)
+                            + ", hints " + e.hints
+                            + ", hearts lost " + e.heartsLost
+                            + (e.restarts > 0
+                                    ? ", restarts " + e.restarts
+                                    : ""));
+                }
+                LinearLayout.LayoutParams cLp =
+                        new LinearLayout.LayoutParams(0,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                1f);
+                cLp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                row.addView(cellView, cLp);
+            }
+            gridCard.addView(row);
+        }
+        LinearLayout.LayoutParams gridLp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        gridLp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        col.addView(gridCard, gridLp);
     }
 
     /** Headline stat card: icon, big value, label, small sub. */
@@ -3265,6 +3630,8 @@ public class MainActivity extends Activity {
         if (rec != null)
             infoRow(col, IconView.HINT, "Mate's advice", rec);
 
+        addRecordsSection(col);
+
         // ---- mastery by grade: bar = clean rate ----
         col.addView(sectionLabel("MASTERY BY GRADE"));
         helperText(col, "Bar = clean solves (no hearts lost, "
@@ -3415,7 +3782,8 @@ public class MainActivity extends Activity {
                     + " \u00B7 " + ("daily".equals(r.mode)
                             ? "Daily " + r.level : "Endless")
                     + " \u00B7 " + Puzzle.gradeName(r.grade)
-                    + " " + r.size + "\u00D7" + r.size;
+                    + " " + r.size + "\u00D7" + r.size
+                    + (r.zen ? " \u00B7 Zen" : "");
             String detail = df.format(new java.util.Date(r.timestamp))
                     + " \u00B7 " + fmtTime(r.timeMs)
                     + " (par " + fmtTime(r.parMs) + ")"
@@ -3490,12 +3858,29 @@ public class MainActivity extends Activity {
             head = "⚓ Matedoku Endless · "
                     + puzzle.n + "×" + puzzle.n;
         }
+        String record = "";
+        PersonalBests.Outcome o = recordOutcome;
+        if (o != null && o.isRecord()
+                && o.size == puzzle.n && o.grade == puzzle.grade()
+                && o.timeMs / 1000 == timer.elapsedMs / 1000) {
+            String cell = o.size + "\u00D7" + o.size + " "
+                    + Puzzle.gradeName(o.grade) + " \u00B7 "
+                    + PersonalBests.modeName(o.zen);
+            record = o.kind == PersonalBests.OUTCOME_FIRST
+                    ? " \u00B7 \uD83C\uDFC6 First recorded " + cell
+                            + " personal best (" + o.badge() + ")"
+                    : " \u00B7 \uD83C\uDFC6 New personal best "
+                            + cell + " (was "
+                            + fmtTime(o.previousTimeMs) + ", "
+                            + o.badge() + ")";
+        }
         return head + " · " + Puzzle.gradeName(puzzle.grade())
                 + " · " + fmtTime(timer.elapsedMs)
                 + " · " + heartsStr
                 + " · Hints " + attempt.hints
                 + (attempt.autofinished ? " · Autofinished"
-                        : clean ? " · Clean ✨" : "");
+                        : clean ? " · Clean ✨" : "")
+                + record;
     }
 
     private void shareResult(String text) {

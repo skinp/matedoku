@@ -15,6 +15,12 @@ public final class AttemptTracker {
      * (streak, daily lock, totals) but is never a clean solve.
      */
     public boolean autofinished;
+    /**
+     * v1.17: Zen mode was on at some point during this attempt.
+     * The solve then sets a Zen personal best, never a Normal
+     * one, even if Zen is toggled back off before the last Mate.
+     */
+    public boolean zenUsed;
 
     /** Fresh attempt: counters zeroed, not yet recorded. */
     public void reset() {
@@ -22,6 +28,7 @@ public final class AttemptTracker {
         strikes = mistakes = actions = 0;
         recorded = false;
         autofinished = false;
+        zenUsed = false;
     }
 
     /**
