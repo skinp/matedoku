@@ -76,6 +76,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     final GameStore store = new GameStore(this);
     final Chrome chrome = new Chrome(this);
     final GameController controller = new GameController(this);
+    final TimerDialogs timerDialogs = new TimerDialogs(this);
     BoardView board;
     TextView timerView, gradePill, sizeView, streakView, draftChip;
     LinearLayout streakBox;
@@ -224,6 +225,14 @@ public class MainActivity extends Activity implements BoardView.Host {
     int effectiveDailyStreak() { return controller.effectiveDailyStreak(); }
     static int todayInt() { return GameController.todayInt(); }
     static int dateInt(java.util.Calendar cal) { return GameController.dateInt(cal); }
+
+
+    public void setManualPaused(boolean p) { timerDialogs.setManualPaused(p); }
+    void resetTimer() { timerDialogs.resetTimer(); }
+    void onTimerExpiry(int e) { timerDialogs.onTimerExpiry(e); }
+    String timerText() { return timerDialogs.timerText(); }
+    void applyKeepScreenAwake() { timerDialogs.applyKeepScreenAwake(); }
+    AlertDialog showPausedDialog(AlertDialog.Builder b) { return timerDialogs.showPausedDialog(b); }
 
     // ---- BoardView.Host ----
     public Puzzle puzzle() { return puzzle; }
@@ -497,65 +506,16 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     /** Manual pause: clock holds, board hides behind a paused veil. */
-    public void setManualPaused(boolean paused) {
-        if (finishing && paused) return; // let the cascade land
-        if (puzzle == null || boardDone) paused = false;
-        manualPaused = paused;
-        // Banner would leak the hint over the paused veil.
-        if (manualPaused) hideHintBanner();
-        else if (hintStep > 0 && !boardDone) showHintBanner();
-        long now = System.currentTimeMillis();
-        if (manualPaused) timer.pause(now);
-        else if (activityResumed && dialogDepth == 0) timer.resume(now);
-        updateStatus();
-        if (board != null) board.invalidate();
-        persistGameState();
-    }
+
 
 
     // ---- timer --------------------------------------------------------------
-    void resetTimer() {
-        long now = System.currentTimeMillis();
-        if (puzzle == null) { timer.reset(0, now); return; }
-        timer.reset(Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L, now);
-        boardDone = false;
-        boardSolved = false;
-        if (activityResumed && dialogDepth == 0 && !manualPaused) timer.resume(now);
-    }
+
 
     /** Only ever called from a tick during active play. */
-    void onTimerExpiry(int event) {
-        if (finishing) return; // cascade solves within a second
-        if (event == GameTimer.EVENT_SOFT_EXPIRY) {
-            Toast.makeText(this, "⏰ Par time passed — keep going, Captain",
-                    Toast.LENGTH_SHORT).show();
-        } else if (event == GameTimer.EVENT_HARD_EXPIRY) {
-            Toast.makeText(this, "⏰ Time! Board restarts", Toast.LENGTH_SHORT).show();
-            restart();
-        } else if (event == GameTimer.EVENT_STRIKE_EXPIRY) {
-            hearts--;
-            attempt.heartsLost++; attempt.strikes++;
-            if (hearts <= 0) { boardDone = true; lose(); }
-            else {
-                Toast.makeText(this, "⏰ Time! " + hearts + " ❤️ left, clock reset",
-                        Toast.LENGTH_SHORT).show();
-                timer.refill(System.currentTimeMillis());
-            }
-        }
-        updateStatus();
-        board.invalidate();
-    }
 
-    String timerText() {
-        if (puzzle == null) return generating ? "···" : "0:00";
-        if (zen) return "∞";
-        long ms = Math.abs(timer.remainingMs);
-        long sec = (ms + 999) / 1000;
-        if (timer.overtime) sec = ms / 1000;
-        return String.format(java.util.Locale.US, "%s%d:%02d%s",
-                timer.overtime ? "+" : "", sec / 60, sec % 60,
-                manualPaused ? " ❚❚" : "");
-    }
+
+
 
     /**
      * v1.14 keep-screen-awake (see ScreenAwake): set/clear
@@ -566,21 +526,9 @@ public class MainActivity extends Activity implements BoardView.Host {
      * needs no permission; clearing on pause is belt-and-braces so
      * a paused/backgrounded window never holds the screen.
      */
-    void applyKeepScreenAwake() {
-        boolean keep = ScreenAwake.shouldKeepScreenOn(
-                keepScreenAwake, activityResumed);
-        applyKeepScreenAwake(getWindow(), keep);
-        for (AlertDialog dialog : openDialogs)
-            applyKeepScreenAwake(dialog.getWindow(), keep);
-    }
 
-    static void applyKeepScreenAwake(Window window, boolean keep) {
-        if (window == null) return;
-        if (keep) window.addFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else window.clearFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    }
+
+
 
     @Override protected void onResume() {
         super.onResume();
@@ -619,33 +567,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * the last one closes (sheets can stack, e.g. reset-stats confirm
      * over Settings) and the player hasn't manually paused.
      */
-    AlertDialog showPausedDialog(AlertDialog.Builder builder) {
-        dialogDepth++;
-        timer.pause(System.currentTimeMillis());
-        AlertDialog dialog = builder.create();
-        if (dialog.getWindow() != null)
-            dialog.getWindow().setBackgroundDrawable(sheets.rounded(BG, 18, 0));
-        // Sheets are separate windows: without the flag on the
-        // sheet itself, reading Help/Settings could still dim.
-        openDialogs.add(dialog);
-        applyKeepScreenAwake(dialog.getWindow(),
-                ScreenAwake.shouldKeepScreenOn(
-                        keepScreenAwake, activityResumed));
-        dialog.setOnDismissListener(d -> {
-            openDialogs.remove(dialog);
-            dialogDepth = Math.max(0, dialogDepth - 1);
-            if (dialogDepth == 0 && activityResumed && !boardDone && !manualPaused)
-                timer.resume(System.currentTimeMillis());
-        });
-        dialog.show();
-        // Confirm dialogs keep their buttons, in palette colours.
-        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE,
-                AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
-            Button b = dialog.getButton(which);
-            if (b != null) b.setTextColor(BLUE);
-        }
-        return dialog;
-    }
+
 
     // Per-board timer preservation: elapsed/remaining/overtime keyed by
     // level+difficulty, so switching away and back (or process death)
