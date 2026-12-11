@@ -78,7 +78,8 @@ streaks, and stats never leave your phone.
 
 The full rules — hearts, hints, timer modes, draft mode, auto-X, daily
 seeding, streaks, and stats definitions — are specified in
-[docs/SPEC.md](docs/SPEC.md).
+[DESIGN.md](DESIGN.md), the canonical design document (sufficient to
+build the game on a new platform, e.g. iOS, from that file alone).
 
 ## Difficulty grades and par
 
@@ -225,7 +226,8 @@ src/com/pawdoku/app/         app source (plain Java)
 res/                         launcher icons + Mate piece artwork
 test/TestHarness.java        JVM tests for the pure-Java logic
 tools/IconGen.java           regenerates the launcher icons
-docs/SPEC.md                 shared game specification
+DESIGN.md                    canonical design document (rules, algorithms, UI)
+docs/SPEC.md                 earlier shared specification (superseded by DESIGN.md)
 docs/RELEASING.md            release keystore + GitHub release process
 docs/CODE-REVIEW-2026-12-11.md  summarized code-review notes (v1.11, v1.12 note)
 .github/workflows/           CI (tests + debug APK) and tag releases
@@ -243,7 +245,7 @@ keeping the app tiny, offline, and trustworthy:
   Java, no AndroidX/Gradle — if it can't build with `build.sh`, it doesn't
   ship.
 - Gameplay, grading, par, and daily-seeding changes go through
-  [docs/SPEC.md](docs/SPEC.md) first: the daily board must stay identical
+  [DESIGN.md](DESIGN.md) first: the daily board must stay identical
   for a given date unless a change is deliberate and versioned.
 - Run `./test.sh` before submitting; add harness coverage for new pure
   logic. UI changes need a note on how they were checked on a device.
@@ -252,7 +254,14 @@ keeping the app tiny, offline, and trustworthy:
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Patrick Pelletier.
 
-<!-- TODO before publishing: confirm the license choice and the copyright
-     holder name in LICENSE ("Matedoku contributors" is a placeholder). -->
+## Disclaimer
+
+Matedoku is an original, independent implementation. It is **not
+affiliated with, endorsed by, or connected to** Meowdoku, Pawdoku,
+LinkedIn Queens, or their respective owners. All code and artwork in
+this project are original; any resemblance is limited to the shared
+rules of the placement-puzzle genre (one piece per row, column, and
+region, with no two pieces touching). All trademarks belong to their
+respective owners.

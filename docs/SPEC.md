@@ -1,5 +1,14 @@
 # Matedoku — Shared Specification
 
+> **Superseded:** [DESIGN.md](../DESIGN.md) is now the canonical design
+> document and single source of truth (2026-12-11). It incorporates
+> this spec plus the later same-day owner decisions this draft does
+> not reflect — notably the Daily grade ramp (Master weekends only,
+> weekday cap Expert, from 2026-12-14), personal bests, and draft
+> double-tap exit-only. Where this document and DESIGN.md disagree,
+> DESIGN.md wins. This file is kept for history until it is retired
+> or regenerated from DESIGN.md.
+
 **Status:** Draft 0.6 — target spec for Android + web parity (2026-12-11, updated for Android v1.16)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
