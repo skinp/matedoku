@@ -1066,7 +1066,9 @@ public class MainActivity extends Activity {
      * fixed height, balanced wrap rows when the sheet is too
      * narrow (UiSpec.chipLayout) — "Expert"/"Master" can no
      * longer break mid-word or stretch their row. Tapping a chip
-     * applies it immediately via the callback.
+     * restyles the row in place and reports via the callback;
+     * whether that applies immediately or only stages a selection
+     * (Endless new-grid, v1.20) is the caller's call.
      */
     private void choiceRow(LinearLayout parent, String[] labels,
                            int selected, final Choice choice) {
@@ -1082,6 +1084,7 @@ public class MainActivity extends Activity {
         int avail = Math.round((sheetDp - 38) / fontScale);
         UiSpec.ChipLayout cl = UiSpec.chipLayout(avail, labels.length,
                 longest);
+        final TextView[] chips = new TextView[labels.length];
         for (int r = 0; r < cl.rows; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setPadding(dp(16), r == 0 ? dp(2) : dp(6), dp(16), dp(2));
@@ -1115,7 +1118,23 @@ public class MainActivity extends Activity {
                 chip.setTextColor(pos == selected ? CRUST : INK);
                 if (pos == selected)
                     chip.setTypeface(Typeface.DEFAULT_BOLD);
-                chip.setOnClickListener(v -> choice.onChoice(pos));
+                chips[pos] = chip;
+                chip.setOnClickListener(v -> {
+                    for (int i = 0; i < chips.length; i++) {
+                        if (chips[i] == null) continue;
+                        boolean sel = i == pos;
+                        chips[i].setBackground(sel
+                                ? cardBg(BLUE, 0xFFA6C0F5, 12, 0)
+                                : cardBg(SURFACE0, SURFACE1, 12, SURFACE1));
+                        chips[i].setTextColor(sel ? CRUST : INK);
+                        chips[i].setTypeface(sel
+                                ? Typeface.DEFAULT_BOLD
+                                : Typeface.DEFAULT);
+                        chips[i].setContentDescription(labels[i]
+                                + (sel ? ", selected" : ""));
+                    }
+                    choice.onChoice(pos);
+                });
                 row.addView(chip, lp);
             }
             parent.addView(row);
@@ -1145,8 +1164,10 @@ public class MainActivity extends Activity {
      * manual restart, solved or not; solved shows the locked
      * final-state card) and no grid-size/difficulty sections at
      * all (Endless-only, hidden rather than disabled so nothing
-     * can disturb the daily slot). Endless: New puzzle / Restart /
-     * Pause action cards, then size + difficulty chips.
+     * can disturb the daily slot). Endless: Restart / Pause action
+     * cards, then a NEW PUZZLE section where size + difficulty
+     * chips only stage a selection (v1.20) — nothing deals until
+     * the explicit Create button applies both at once.
      * No player-facing level numbers anywhere (internal
      * progression still drives size/difficulty bands + stats).
      */
@@ -1182,11 +1203,6 @@ public class MainActivity extends Activity {
                     + effectiveDailyStreak());
         }
         if (!dailyMode) {
-            actionRow(col, IconView.PLUS, "New puzzle",
-                    "Deal a fresh board", v -> {
-                        if (holder[0] != null) holder[0].dismiss();
-                        loadLevel(level + 1);
-                    });
             if (GameState.manualRestartAvailable(dailyMode)) {
                 actionRow(col, IconView.RESTART, "Restart this board",
                         "Same board \u00B7 hearts refilled", v -> {
@@ -1219,40 +1235,59 @@ public class MainActivity extends Activity {
         }
 
         if (!dailyMode) {
-            col.addView(sectionLabel("GRID SIZE"));
-            int curSize = puzzle != null ? puzzle.n
+            // New-grid staging (v1.20): chips only stage size +
+            // difficulty; the current board is untouched until
+            // Create applies both and deals. Closing the sheet
+            // discards the staged selection.
+            final int curSize = puzzle != null ? puzzle.n
                     : Puzzle.sizeForLevel(level);
+            final int curDiff = diffPref;
+            final int[] staged = {curSize, curDiff};
+            final String[] diffNames = {"Any", "Easy", "Medium",
+                    "Hard", "Expert", "Master"};
+            final TextView[] createBtn = new TextView[1];
+            Runnable refreshCreate = () -> {
+                String label = "Create " + staged[0] + "\u00D7"
+                        + staged[0] + " \u00B7 " + diffNames[staged[1]];
+                createBtn[0].setText(label);
+                createBtn[0].setContentDescription(label
+                        + " puzzle. Deals a fresh board; current "
+                        + "board is discarded.");
+            };
+            col.addView(sectionLabel("NEW PUZZLE \u00B7 GRID SIZE"));
             choiceRow(col,
                     new String[]{"5\u00D75", "6\u00D76", "7\u00D77",
                             "8\u00D78", "9\u00D79"},
                     curSize - 5, pos -> {
-                        int size = pos + 5;
-                        if (size == curSize) return;
-                        if (holder[0] != null) holder[0].dismiss();
-                        // Size bands are internal progression bands
-                        // (existing semantics): jump to the first
-                        // board of that size. Daily slot untouched.
-                        loadLevel(UiSpec.firstLevelForSize(size));
+                        staged[0] = pos + 5;
+                        refreshCreate.run();
                     });
-            helperText(col, "Jumps to that size's first board.");
-
-            col.addView(sectionLabel("DIFFICULTY"));
+            col.addView(sectionLabel("NEW PUZZLE \u00B7 DIFFICULTY"));
             choiceRow(col,
                     new String[]{"Any", "Easy", "Med", "Hard",
                             "Expert", "Master"},
-                    diffPref, pos -> {
-                        if (pos == diffPref) return;
-                        diffPref = pos;
-                        save();
-                        if (holder[0] != null) holder[0].dismiss();
-                        Toast.makeText(this, "Difficulty: "
-                                + new String[]{"Any", "Easy", "Medium",
-                                        "Hard", "Expert", "Master"}[pos]
-                                + " \u2014 dealing a matching board",
-                                Toast.LENGTH_SHORT).show();
-                        loadLevel(level);
+                    curDiff, pos -> {
+                        staged[1] = pos;
+                        refreshCreate.run();
                     });
-            helperText(col, "Deals a new board at this size.");
+            helperText(col, "Pick size and difficulty, then Create. "
+                    + "Nothing changes until you do.");
+            LinearLayout createRow = new LinearLayout(this);
+            createRow.setPadding(dp(16), dp(6), dp(16), dp(2));
+            createBtn[0] = completionButton("", true, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                int target = UiSpec.newGridTargetLevel(level,
+                        curSize, staged[0], curDiff, staged[1]);
+                loadLevel(target, true, staged[1]);
+            });
+            LinearLayout.LayoutParams createLp =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            dp(52));
+            createBtn[0].setLayoutParams(createLp);
+            createRow.addView(createBtn[0]);
+            col.addView(createRow);
+            refreshCreate.run();
         }
         closeFooter(col, holder);
         holder[0] = showPausedDialog(new AlertDialog.Builder(this)
@@ -1959,6 +1994,19 @@ public class MainActivity extends Activity {
     void loadLevel(final int lvl) { loadLevel(lvl, true); }
 
     void loadLevel(final int lvl, boolean abandonCurrent) {
+        loadLevel(lvl, abandonCurrent, diffPref);
+    }
+
+    /**
+     * Deal an Endless board, optionally applying a staged
+     * difficulty preference (v1.20 new-grid Create). The outgoing
+     * board is persisted/recorded under the OLD preference first;
+     * the new preference applies only to the board being dealt.
+     * Abandonment gate lives in recordAttempt (v1.19): discarding
+     * an unstarted board records nothing.
+     */
+    void loadLevel(final int lvl, boolean abandonCurrent,
+                   int newDiffPref) {
         if (finishing) return; // cascade first (under ~2s)
         final int generation = ++loadGeneration;
         final boolean wasDaily = dailyMode;
@@ -1966,6 +2014,7 @@ public class MainActivity extends Activity {
         // Only same-mode board replacement abandons the attempt;
         // Daily <-> Endless switches pause it (snapshot restores it).
         if (abandonCurrent && !dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
+        diffPref = newDiffPref;
         dailyMode = false;
         manualPaused = false;
         boardDone = false;

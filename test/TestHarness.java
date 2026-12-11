@@ -1128,6 +1128,21 @@ public class TestHarness {
             }
             System.out.println("UiSpec extreme tests done");
         }
+        {
+            // v1.20 new-grid staging: chips stage, Create deals.
+            // No change -> next board; difficulty-only -> redeal
+            // current level; size (with or without difficulty)
+            // -> first board of the staged size band.
+            if (UiSpec.newGridTargetLevel(45, 7, 7, 0, 0) != 46
+                    || UiSpec.newGridTargetLevel(45, 7, 7, 0, 4) != 45
+                    || UiSpec.newGridTargetLevel(45, 7, 9, 0, 0) != 81
+                    || UiSpec.newGridTargetLevel(45, 7, 5, 0, 5) != 1
+                    || UiSpec.newGridTargetLevel(1, 5, 6, 3, 3) != 21) {
+                System.out.println("FAIL newGridTargetLevel");
+                failures++;
+            }
+            System.out.println("new-grid staging tests done");
+        }
 
 
         // ---- Captain fixes v1.11: drag erase, daily lock, full restore ----

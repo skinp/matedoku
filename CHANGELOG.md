@@ -3,6 +3,25 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.20 (versionCode 21) — 2026-12-11
+
+New-grid flow release. Grades, par times, and daily seeding
+unchanged; still zero permissions.
+
+- **Staged Endless new-grid selection** (owner request): grid-size
+  and difficulty chips in the game menu no longer deal a board the
+  moment one is tapped. Both stage a selection in the NEW PUZZLE
+  section; the current board is untouched until the explicit
+  **Create N×N · Difficulty** button applies both at once. Create
+  with no change deals the next board, difficulty-only redeals the
+  current level at the new preference, and a size change jumps to
+  that size band's first board. Closing the menu discards the
+  staged selection. The discard on Create still passes through
+  the v1.19 abandonment gate (unstarted boards record nothing).
+- Choice chips restyle in place when tapped, so staged selections
+  are visible without closing the sheet.
+- Harness coverage for the staged target-level rules.
+
 ## 1.19 (versionCode 20) — 2026-12-11
 
 Abandonment-semantics release. Grades, par times, and daily seeding

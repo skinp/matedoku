@@ -7,10 +7,11 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.19** (versionCode 20) in
+**Reference implementation:** Android, **v1.20** (versionCode 21) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
-13.3), and the started-attempt abandonment rule (v1.19, §11.4). The tables and algorithms below are transcribed from that
+13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
+new-grid selection (v1.20, §4.3). The tables and algorithms below are transcribed from that
 source and are **exact, not provisional**. `DAILY-SPEC.md` carries the
 portable daily-seeding spec and golden vectors (§13.5) alongside this
 document.
@@ -190,7 +191,14 @@ subject to the started-attempt rule (§11.1).
   determines size in bands of 20: levels 1–20 → 5×5, 21–40 → 6×6,
   41–60 → 7×7, 61–80 → 8×8, 81+ → 9×9 (`sizeForLevel`). The grid-size
   selector jumps to the first level of that size's band (5×5→1,
-  6×6→21, 7×7→41, 8×8→61, 9×9→81). "New puzzle" deals level+1.
+  6×6→21, 7×7→41, 8×8→61, 9×9→81). Size and difficulty are
+  chosen together in the game menu's NEW PUZZLE section: chips only
+  **stage** a selection and the current board is untouched until
+  the explicit **Create** button applies both and deals (v1.20).
+  Create with no change deals level+1; difficulty-only redeals the
+  current level at the new preference; a size change (with or
+  without difficulty) jumps to that band's first level. Closing
+  the menu discards the staged selection.
   Solving increments an internal completed count but does not itself
   advance the level; the completion sheet's "New puzzle" does.
 - **Level numbers are internal only and must never be shown to the
@@ -867,11 +875,14 @@ phones), accounting for font scaling. Chip text model: longest label
   Daily/Endless chips (switching pauses/restores each slot, §14).
   BOARD section: Daily solved → locked status card ("Daily solved —
   locked", streak) and **no** Restart/size/difficulty (hidden);
-  Endless → icon action cards New puzzle / Restart this board /
-  Pause-or-Resume; solved board (either mode) → View result / Share
-  result. Endless only: GRID SIZE chips (5×5…9×9, "Jumps to that
-  size's first board.") and DIFFICULTY chips (Any/Easy/Medium/Hard/
-  Expert/Master, "Deals a new board at this size.").
+  Endless → icon action cards Restart this board / Pause-or-Resume;
+  solved board (either mode) → View result / Share result. Endless
+  only: NEW PUZZLE section — GRID SIZE chips (5×5…9×9) and
+  DIFFICULTY chips (Any/Easy/Medium/Hard/Expert/Master) stage a
+  selection without dealing; a primary **Create N×N · Difficulty**
+  button applies both and deals the fresh board (§4.3). Helper:
+  "Pick size and difficulty, then Create. Nothing changes until
+  you do."
 - **Help ("How to play"):** structured and visual, short copy
   referencing the actual in-app elements: THE GOAL (valid mini-board
   diagram + "One Mate per row, column & colour. No two Mates touch —
@@ -1696,6 +1707,7 @@ web leaderboard is opt-in, aggregates only.
 | D13 | Grades: arc consistency = Expert, Master = deep contradiction only; par table §9 | Earlier grade calibration |
 | D14 | Free/offline/no-ads/no-accounts/zero-permission as product principles (§1) | — |
 | D15 | MIT licence, copyright Patrick Pelletier; non-affiliation disclaimer (§20) | Placeholder licence holder |
+| D17 | Endless size/difficulty chips stage only; explicit Create applies both and deals; current board untouched until then (§4.3) | Chips deal immediately |
 | D16 | Abandoned/restarted records only after attempt starts (first Mate, heart, or hint); unstarted discards record nothing (§11.1/§11.4) | "No actions + under 5 s" skip rule |
 
 ### 18.2 Change process

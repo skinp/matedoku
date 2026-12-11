@@ -172,6 +172,25 @@ public final class UiSpec {
     }
 
     /**
+     * Endless new-grid staging (v1.20): size/difficulty chips only
+     * stage a selection; nothing deals until Create is tapped.
+     * Target level for the staged selection: a size change jumps
+     * to that size band's first board, a difficulty-only change
+     * redeals the current level at the new preference, and no
+     * change deals the next board at the same settings.
+     */
+    public static int newGridTargetLevel(int currentLevel,
+                                         int currentSize,
+                                         int stagedSize,
+                                         int currentDiff,
+                                         int stagedDiff) {
+        if (stagedSize != currentSize)
+            return firstLevelForSize(stagedSize);
+        if (stagedDiff != currentDiff) return currentLevel;
+        return currentLevel + 1;
+    }
+
+    /**
      * Chip-row layout for sheet selectors (v1.12). The v1.11 row
      * forced every chip into one equal-weight row with wrap-content
      * height, so "Expert"/"Master" broke mid-word ("Exper/t") and
