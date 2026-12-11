@@ -73,6 +73,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     SharedPreferences prefs;
     final Sheets sheets = new Sheets(this);
     final StatsSheets statsSheets = new StatsSheets(this);
+    final GameStore store = new GameStore(this);
     BoardView board;
     TextView timerView, gradePill, sizeView, streakView, draftChip;
     LinearLayout streakBox;
@@ -178,6 +179,14 @@ public class MainActivity extends Activity implements BoardView.Host {
     void showCompletion() { statsSheets.showCompletion(); }
     void showStats() { statsSheets.showStats(); }
 
+
+    void save() { store.save(); }
+    public void persistGameState() { store.persistGameState(); }
+    void persistStats() { store.persistStats(); }
+    void persistPersonalBests() { store.persistPersonalBests(); }
+    void saveDrafts() { store.saveDrafts(); }
+    void restoreDrafts() { store.restoreDrafts(); }
+
     // ---- BoardView.Host ----
     public Puzzle puzzle() { return puzzle; }
     public int[][] state() { return state; }
@@ -245,16 +254,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         else loadLevel(level, false);
     }
 
-    void save() {
-        prefs.edit().putInt("level", level).putBoolean("zen", zen)
-                .putInt("completed", completed).putInt("diffPref", diffPref)
-                .putInt("timerMode", timerMode)
-                .putBoolean("draftEnabled", draftEnabled)
-                .putBoolean("doubleTapDraftExit", doubleTapDraftExit)
-                .putBoolean(ScreenAwake.PREF_KEY, keepScreenAwake)
-                .putBoolean(AutoFinish.PREF_KEY, finishEnabled)
-                .apply();
-    }
+
 
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
@@ -968,7 +968,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         activityResumed = false;
         applyKeepScreenAwake(); // clears the flag: background never holds
         timer.pause(System.currentTimeMillis());
-        saveTimerState(); // elapsed/remaining preserved across switches
+        store.saveTimerState(); // elapsed/remaining preserved across switches
         persistGameState(); // full state: quit and come back to this board
         save();
         timerRunning = false;
@@ -1019,102 +1019,25 @@ public class MainActivity extends Activity implements BoardView.Host {
     // Per-board timer preservation: elapsed/remaining/overtime keyed by
     // level+difficulty, so switching away and back (or process death)
     // resumes the same clock. Solved/restarted boards clear their entry.
-    String timerKey() {
-        return dailyMode ? "daily" + dailyDateInt : level + ":" + diffPref;
-    }
 
-    void saveTimerState() {
-        if (puzzle == null || boardDone) return;
-        java.util.Map<String, String> map = loadTimerStates();
-        map.put(timerKey(), timer.encodeState());
-        prefs.edit().putString("timerStates",
-                GameTimer.encodeStates(map)).apply();
-    }
 
-    java.util.Map<String, String> loadTimerStates() {
-        return GameTimer.decodeStates(prefs.getString("timerStates", ""));
-    }
 
-    void clearTimerState() {
-        java.util.Map<String, String> map = loadTimerStates();
-        if (map.remove(timerKey()) == null) return;
-        prefs.edit().putString("timerStates",
-                GameTimer.encodeStates(map)).apply();
-    }
 
-    void restoreTimerState() {
-        long[] st = GameTimer.decodeState(loadTimerStates().get(timerKey()));
-        if (st == null) return;
-        long now = System.currentTimeMillis();
-        timer.restore(timer.parMs, st[0], st[1], st[2] == 1, now);
-        if (activityResumed && dialogDepth == 0 && !manualPaused) timer.resume(now);
-    }
+
+
+
+
 
     // ---- full game-state persistence (see GameState) -------------------
     // One snapshot slot per mode, so Daily <-> Endless switches and
     // relaunch both restore the exact board. Written on every
     // mutation and onPause; process-death safe via SharedPreferences.
 
-    String snapshotKey() {
-        return dailyMode ? "savedDaily" : "savedEndless";
-    }
 
-    public void persistGameState() {
-        if (puzzle == null || state == null) {
-            prefs.edit().putBoolean("lastModeDaily", dailyMode).apply();
-            return;
-        }
-        GameState g = new GameState();
-        g.dailyMode = dailyMode;
-        g.level = level;
-        g.diffPref = diffPref;
-        g.dailyDateInt = dailyDateInt;
-        g.n = puzzle.n;
-        g.grade = puzzle.grade();
-        g.state = state;
-        g.hearts = hearts;
-        g.hintR = hintR; g.hintC = hintC;
-        g.hintStep = hintStep;
-        g.hintTechnique = hintTechnique;
-        g.hintTargetR = hintTargetR;
-        g.hintTargetC = hintTargetC;
-        g.hintKey = hintKey;
-        g.hintHighlight = hintHighlight;
-        g.hintStep2 = hintStep2;
-        g.draftMode = draftMode;
-        g.manualPaused = manualPaused;
-        g.boardDone = boardDone;
-        g.boardSolved = boardSolved;
-        g.boardRestarts = boardRestarts;
-        g.zen = zen;
-        g.timerMode = timerMode;
-        g.draftEnabled = draftEnabled;
-        g.doubleTapDraftExit = doubleTapDraftExit;
-        g.elapsedMs = timer.elapsedMs;
-        g.remainingMs = timer.remainingMs;
-        g.overtime = timer.overtime;
-        g.parMs = timer.parMs;
-        g.attempt.heartsLost = attempt.heartsLost;
-        g.attempt.hints = attempt.hints;
-        g.attempt.drafts = attempt.drafts;
-        g.attempt.strikes = attempt.strikes;
-        g.attempt.mistakes = attempt.mistakes;
-        g.attempt.actions = attempt.actions;
-        g.attempt.recorded = attempt.recorded;
-        g.attempt.autofinished = attempt.autofinished;
-        g.attempt.zenUsed = attempt.zenUsed;
-        g.attempt.matePlaced = attempt.matePlaced;
-        g.recordOutcome = recordOutcome == null
-                ? null : recordOutcome.encode();
-        g.dailyAlgo = dailyAlgo;
-        g.undoEntries.addAll(undoStack.entriesOldestFirst());
-        prefs.edit().putString(snapshotKey(), g.encode())
-                .putBoolean("lastModeDaily", dailyMode).apply();
-    }
 
-    GameState savedSnapshot(String key) {
-        return GameState.decode(prefs.getString(key, null));
-    }
+
+
+
 
     /** Apply a snapshot onto a freshly regenerated identical puzzle. */
     void applySnapshot(GameState g) {
@@ -1196,7 +1119,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         // Restored legacy ghosts were real draft placements; keep
         // the stats draft count at least that honest.
         attempt.drafts = Math.max(attempt.drafts, ghostCount());
-        restoreTimerState(); // legacy per-board clock, if any
+        store.restoreTimerState(); // legacy per-board clock, if any
     }
 
     /** Locked daily with no snapshot (e.g. solved before v1.11). */
@@ -1243,19 +1166,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      *  a heart lost, or a hint spent. X marks/timer don't count,
      *  so size/difficulty changes on an unstarted board record
      *  nothing). */
-    void recordAbandonedSnapshot(GameState g) {
-        if (g.attempt.recorded || g.boardSolved) return;
-        if (!g.attempt.started()) return;
-        Stats.Record r = new Stats.Record(System.currentTimeMillis(),
-                "endless", g.level, g.n, g.grade, Stats.RESULT_ABANDONED,
-                g.elapsedMs, g.parMs, g.attempt.heartsLost, g.attempt.hints,
-                g.attempt.drafts, g.attempt.strikes, g.boardRestarts,
-                false, false, g.attempt.zenUsed);
-        stats.add(r);
-        String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
-        prefs.edit().putString("statsLog", log).apply();
-        persistStats();
-    }
+
 
     void loadLevel(final int lvl) { loadLevel(lvl, true); }
 
@@ -1294,13 +1205,13 @@ public class MainActivity extends Activity implements BoardView.Host {
         prefs.edit().putBoolean("lastModeDaily", false).apply();
         updateStatus();
         board.invalidate();
-        final GameState snapshot = savedSnapshot("savedEndless");
+        final GameState snapshot = store.savedSnapshot("savedEndless");
         if (snapshot != null && !snapshot.matchesEndless(lvl, diffPref)) {
             // Explicit Endless discard (new/size/difficulty): record
             // abandoned once, slot not kept for replay. When the
             // discarded board is the current one, recordAttempt
             // above already did it; from Daily, record the slot.
-            if (wasDaily) recordAbandonedSnapshot(snapshot);
+            if (wasDaily) store.recordAbandonedSnapshot(snapshot);
             prefs.edit().remove("savedEndless").apply();
         }
         genPool.execute(() -> {
@@ -1379,7 +1290,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         updateStatus();
         board.invalidate();
         final int dateInt = dailyDateInt;
-        final GameState snapshot = savedSnapshot("savedDaily");
+        final GameState snapshot = store.savedSnapshot("savedDaily");
         // In-progress/solved daily: regenerate with the algorithm
         // it was dealt under. Fresh daily: algorithm by date cutoff.
         dailyAlgo = snapshot != null && snapshot.matchesDaily(dateInt)
@@ -1435,7 +1346,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         if (attempt.started()) boardRestarts++;
         recordAttempt(Stats.RESULT_RESTARTED);
         pushUndo();
-        saveDraftsCleared();
+        store.saveDraftsCleared();
         state = new int[puzzle.n][puzzle.n];
         hearts = 3;
         catsPlaced = 0;
@@ -1792,7 +1703,7 @@ public class MainActivity extends Activity implements BoardView.Host {
                     if (state[i][j] == Eliminations.DRAFT)
                         state[i][j] = Eliminations.EMPTY;
         }
-        saveDraftsCleared();
+        store.saveDraftsCleared();
         refreshClearDrafts();
         updateDraftUi();
         board.invalidate();
@@ -1805,7 +1716,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
     void clearDrafts(boolean toast) {
         if (boardDone || finishing) return; // final board / cascade
-        if (state == null) { saveDraftsCleared(); return; }
+        if (state == null) { store.saveDraftsCleared(); return; }
         boolean any = hasDrafts();
         if (any) {
             pushUndo();
@@ -1813,7 +1724,7 @@ public class MainActivity extends Activity implements BoardView.Host {
                 for (int c = 0; c < state.length; c++)
                     if (state[r][c] == Eliminations.DRAFT) state[r][c] = Eliminations.EMPTY;
         }
-        saveDraftsCleared();
+        store.saveDraftsCleared();
         refreshDraftAllowance();
         if (board != null) board.invalidate();
         persistGameState();
@@ -1825,38 +1736,11 @@ public class MainActivity extends Activity implements BoardView.Host {
     }
 
     /** Drafts persist across app restart for the same level+preference board. */
-    void saveDrafts() {
-        if (puzzle == null || state == null || dailyMode) return;
-        StringBuilder sb = new StringBuilder();
-        sb.append(level).append(':').append(diffPref);
-        for (int r = 0; r < puzzle.n; r++)
-            for (int c = 0; c < puzzle.n; c++)
-                if (state[r][c] == Eliminations.DRAFT) sb.append(':').append(r).append(',').append(c);
-        prefs.edit().putString("drafts", sb.toString()).apply();
-    }
 
-    void saveDraftsCleared() {
-        prefs.edit().remove("drafts").apply();
-    }
 
-    void restoreDrafts() {
-        if (!draftEnabled) return;
-        String saved = prefs.getString("drafts", null);
-        if (saved == null) return;
-        String[] parts = saved.split(":");
-        try {
-            if (parts.length < 3 || Integer.parseInt(parts[0]) != level
-                    || Integer.parseInt(parts[1]) != diffPref) return;
-            for (int i = 2; i < parts.length; i++) {
-                String[] rc = parts[i].split(",");
-                int r = Integer.parseInt(rc[0]), c = Integer.parseInt(rc[1]);
-                if (r >= 0 && r < puzzle.n && c >= 0 && c < puzzle.n
-                        && state[r][c] == Eliminations.EMPTY
-                        && DraftLimit.canPlace(puzzle.n, ghostCount()))
-                    state[r][c] = Eliminations.DRAFT;
-            }
-        } catch (Exception ignored) { }
-    }
+
+
+
 
     /**
      * Two sections: info bar (timer, grade pill, size, streak)
@@ -2015,7 +1899,7 @@ public class MainActivity extends Activity implements BoardView.Host {
             for (int c = 0; c < puzzle.n; c++)
                 if (state[r][c] == Eliminations.DRAFT)
                     state[r][c] = Eliminations.EMPTY;
-        saveDraftsCleared();
+        store.saveDraftsCleared();
         refreshFinishButton();
         updateStatus();
         board.invalidate();
@@ -2185,10 +2069,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         recordOutcome = null; // no record judged for this board yet
     }
 
-    void persistPersonalBests() {
-        prefs.edit().putString(PersonalBests.PREF_KEY,
-                personalBests.encode()).apply();
-    }
+
 
     /**
      * Record the current attempt once. Solved attempts always
@@ -2227,13 +2108,11 @@ public class MainActivity extends Activity implements BoardView.Host {
         String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
         prefs.edit().putString("statsLog", log).apply();
         persistStats();
-        if (result != Stats.RESULT_ABANDONED) clearTimerState();
+        if (result != Stats.RESULT_ABANDONED) store.clearTimerState();
         attempt.recorded = true;
     }
 
-    void persistStats() {
-        prefs.edit().putString("statsAgg", stats.encode()).apply();
-    }
+
 
     /**
      * Settings → Reset stats. Local-only (Android is fully offline).

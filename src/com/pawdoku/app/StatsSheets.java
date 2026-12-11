@@ -272,7 +272,7 @@ void resetStats() {
     }
     // Stats reset is the one exception to the daily lock: a
     // solved daily (current or saved) reopens for a fresh host.attempt.
-    GameState savedDaily = host.savedSnapshot("savedDaily");
+    GameState savedDaily = host.store.savedSnapshot("savedDaily");
     if (savedDaily != null && savedDaily.boardSolved)
         host.prefs.edit().remove("savedDaily").apply();
     host.updateStatus();
