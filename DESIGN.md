@@ -7,7 +7,7 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.22** (versionCode 23) in
+**Reference implementation:** Android, **v1.23** (versionCode 24) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
@@ -360,6 +360,15 @@ Hints are a **ladder**, not a one-tap reveal, on their own budget,
   visuals (the paid identity is retained where the deduction is
   still current); undo clears visuals but never refunds the credit.
 - **Hints never cost hearts** and can never fail or restart the board.
+- **Hint highlight is a transient overlay, never permanent**
+  (v1.23): it auto-fades after ~6 s, dismisses on the next board
+  interaction (tap/drag/draft toggle) without consuming that
+  action, and the banner carries a "✕ tap to dismiss" affordance —
+  one tap on the banner clears hint **and** draft overlays
+  together. Entering Draft clears the hint highlight; asking for a
+  hint while drafting clears ghosts and exits Draft first, so the
+  overlays never stack. Dismissal keeps the paid ladder identity,
+  so re-tapping Hint escalates free.
 - Hint usage (ladders used) is recorded in stats; a solve using
   **any** hint step is not a clean solve (§11.2).
 - Hint is unavailable while generating, on a done/locked board, or
@@ -469,6 +478,11 @@ belongs on the glowing square." Explanations:
 | Nudge | "no single forced step stands out from your marks. Look at the highlighted colour and count its remaining squares." (technique name omitted: `💡 Nudge — …`) | "the ringed ✕ square can't hold that colour's Mate." |
 
 ### 6.3 Draft mode
+
+**No pop-up/banner on entering or leaving Draft** (v1.23, owner
+decision): signalling is the lavender frame + DRAFT chip + button
+badge only; Help explains Draft fully. (Draft-limit refusal still
+toasts + shakes, as error feedback.)
 
 Draft mode sketches hypothetical placements before committing.
 

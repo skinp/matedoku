@@ -319,6 +319,13 @@ void hint() {
                 Toast.LENGTH_SHORT).show();
         return;
     }
+    if (OverlayPolicy.clearDraftOnHint(host.draftMode, ghostCount())) {
+        clearDrafts(false);
+        host.draftMode = false;
+        host.updateDraftUi();
+        if (host.board != null) host.board.announceForAccessibility(
+                "Draft cleared for hint");
+    }
     HintLadder.Deduction d = HintLadder.find(host.puzzle.region,
             host.puzzle.solutionCol, host.state);
     boolean same = d != null && host.hintStep > 0 && host.hintKey != null
@@ -401,26 +408,19 @@ void onDraftButton() {
         clearDrafts(false); // undoable; frees the ghost slots
         host.updateDraftUi();
         host.persistGameState();
-        Toast.makeText(host, "Drafts cleared \u2014 still in Draft, "
-                + draftCountLabel() + " ghosts"
-                + ". Tap Draft again to exit.",
-                Toast.LENGTH_SHORT).show();
         if (host.board != null) host.board.announceForAccessibility(
                 "Drafts cleared, still in Draft mode, "
                 + draftCountLabel() + " ghosts");
         return;
     }
     host.draftMode = action == DraftLimit.RECLICK_ENTER;
+    if (OverlayPolicy.clearHintOnEnterDraft(host.draftMode))
+        host.dismissHintOverlay();
     host.updateDraftUi();
     if (host.board != null) host.board.announceForAccessibility(host.draftMode
             ? "Draft mode on, " + draftCountLabel() + " ghosts"
             : "Draft mode off");
     host.persistGameState();
-    Toast.makeText(host, host.draftMode
-            ? "Draft: tap cells to place ghost Mates \u00B7 "
-                    + draftCountLabel() + " ghosts"
-            : "Draft off \u00B7 " + draftCountLabel() + " ghosts",
-            Toast.LENGTH_SHORT).show();
 }
 boolean hasDrafts() {
     if (host.state == null) return false;
@@ -660,7 +660,7 @@ public void toggleX(int r, int c) {
     if (host.state[r][c] == Eliminations.EMPTY) { pushUndo(); host.state[r][c] = Eliminations.MANUAL_X; host.attempt.actions++; }
     else if (host.state[r][c] == Eliminations.MANUAL_X) { pushUndo(); host.state[r][c] = Eliminations.EMPTY; }
     else return;
-    host.hideHintBanner(); // marks changed; ladder identity kept
+    host.clearHintVisuals(); // marks changed; ladder identity kept
     host.updateStatus();
     host.board.invalidate();
     host.persistGameState();
@@ -668,7 +668,7 @@ public void toggleX(int r, int c) {
 public void dragApply(int r, int c, int mode) {
     if (host.puzzle == null || host.boardDone || host.finishing) return;
     if (DragStroke.apply(host.puzzle.region, host.state, r, c, mode)) {
-        host.hideHintBanner();
+        host.clearHintVisuals();
         host.board.invalidate();
     }
 }

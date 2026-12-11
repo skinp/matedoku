@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.23 (versionCode 24) — 2026-12-11
+
+Transient-overlay fix (owner feedback). No grade/par/daily change.
+
+- **Hint highlight never permanent:** auto-fades after ~6 s,
+  dismisses on next board interaction without consuming it,
+  banner tap ("✕ tap to dismiss") clears hint + draft overlays in
+  one tap. Step-3 glow clears too. Entering Draft clears the hint
+  highlight; hint while drafting clears ghosts and exits Draft.
+- **Draft pop-up removed entirely:** no toast/banner on entering,
+  leaving, or clearing Draft — frame/chip/badge signalling only.
+- `OverlayPolicy` pure class + harness coverage.
+
 ## 1.22 (versionCode 23) — 2026-12-11
 
 Refactor release, no behaviour change. Grades, par times, daily

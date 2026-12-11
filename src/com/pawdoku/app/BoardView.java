@@ -43,6 +43,7 @@ class BoardView extends View {
         void pushUndo();
         void undo();
         void persistGameState();
+        void dismissHintOverlay();
     }
 
     private final Host host;
@@ -297,6 +298,12 @@ class BoardView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        // Transient hint overlay: next board interaction dismisses
+        // it, and the interaction itself proceeds normally.
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN
+                || (host.draftMode() && host.draftEnabled()
+                        && e.getActionMasked() == MotionEvent.ACTION_UP))
+            host.dismissHintOverlay();
         if (host.manualPaused()) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP)
                 host.setManualPaused(false);

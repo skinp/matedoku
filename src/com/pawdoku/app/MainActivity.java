@@ -327,19 +327,55 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     /** Show the current ladder step's explanation banner. */
+    final Handler hintFadeHandler = new Handler(Looper.getMainLooper());
+    final Runnable hintFadeTask = () -> dismissHintOverlay();
+
     void showHintBanner() {
         if (hintBanner == null || hintStep <= 0) return;
         String text = HintLadder.explain(hintTechnique, hintKey,
                 hintStep);
         if (!zen && hintStep < 3)
             text += "  Tap Hint again to escalate (free).";
+        text += "  \u2715 tap to dismiss";
         hintBanner.setText(text);
         hintBanner.setContentDescription(text);
         hintBanner.setVisibility(View.VISIBLE);
         updateFinishMargins();
+        // Transient overlay (v1.23): auto-fade, never permanent.
+        hintFadeHandler.removeCallbacks(hintFadeTask);
+        hintFadeHandler.postDelayed(hintFadeTask, OverlayPolicy.HINT_FADE_MS);
+    }
+
+    boolean hintOverlayVisible() {
+        return hintHighlight != null || hintStep2 != null || hintR >= 0
+                || (hintBanner != null
+                        && hintBanner.getVisibility() == View.VISIBLE);
+    }
+
+    /** Dismiss hint highlight/banner, keep paid ladder identity. */
+    public void dismissHintOverlay() {
+        if (!hintOverlayVisible()) return;
+        clearHintVisuals();
+        if (board != null) board.invalidate();
+        persistGameState();
+    }
+
+    /** One obvious tap (hint banner): clear hint + draft overlays. */
+    void clearAllOverlays() {
+        boolean hadDraft = draftMode || controller.ghostCount() > 0;
+        dismissHintOverlay();
+        if (OverlayPolicy.bannerTapClearsAll(true, draftMode,
+                controller.ghostCount()) || hadDraft) {
+            controller.clearDrafts(false);
+            draftMode = false;
+            updateDraftUi();
+            if (board != null) board.invalidate();
+            persistGameState();
+        }
     }
 
     void hideHintBanner() {
+        hintFadeHandler.removeCallbacks(hintFadeTask);
         if (hintBanner != null
                 && hintBanner.getVisibility() == View.VISIBLE) {
             hintBanner.setVisibility(View.GONE);
@@ -352,7 +388,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     void clearHintVisuals() {
         hintHighlight = null;
         hintStep2 = null;
-        if (hintStep < 3) hintR = hintC = -1;
+        hintR = hintC = -1; // step-3 glow is transient too (v1.23)
         hideHintBanner();
     }
 

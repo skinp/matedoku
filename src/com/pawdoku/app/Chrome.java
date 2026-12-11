@@ -152,6 +152,7 @@ void buildUi() {
     host.hintBanner.setElevation(host.dp(6));
     host.hintBanner.setMaxLines(4);
     host.hintBanner.setVisibility(View.GONE);
+    host.hintBanner.setOnClickListener(v -> host.clearAllOverlays());
     FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT);

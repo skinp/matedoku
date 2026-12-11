@@ -13,6 +13,7 @@ import com.pawdoku.app.ScreenAwake;
 import com.pawdoku.app.AutoFinish;
 import com.pawdoku.app.HintLadder;
 import com.pawdoku.app.PersonalBests;
+import com.pawdoku.app.OverlayPolicy;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -2246,6 +2247,23 @@ public class TestHarness {
                 System.out.println("FAIL pb legacy v4 snapshot"); failures++;
             }
             System.out.println("personal bests tests done");
+        }
+
+        // Overlay policy (v1.23 transient hint/draft)
+        {
+            if (OverlayPolicy.HINT_FADE_MS != 6000) { System.out.println("FAIL overlay fade"); failures++; }
+            if (!OverlayPolicy.dismissHintOnBoardInteraction(true)
+                    || OverlayPolicy.dismissHintOnBoardInteraction(false)) { System.out.println("FAIL overlay dismiss"); failures++; }
+            if (!OverlayPolicy.clearHintOnEnterDraft(true)
+                    || OverlayPolicy.clearHintOnEnterDraft(false)) { System.out.println("FAIL overlay enter draft"); failures++; }
+            if (!OverlayPolicy.clearDraftOnHint(true, 0)
+                    || !OverlayPolicy.clearDraftOnHint(false, 2)
+                    || OverlayPolicy.clearDraftOnHint(false, 0)) { System.out.println("FAIL overlay hint draft"); failures++; }
+            if (!OverlayPolicy.bannerTapClearsAll(true, true, 0)
+                    || !OverlayPolicy.bannerTapClearsAll(true, false, 1)
+                    || OverlayPolicy.bannerTapClearsAll(true, false, 0)
+                    || OverlayPolicy.bannerTapClearsAll(false, true, 1)) { System.out.println("FAIL overlay banner tap"); failures++; }
+            System.out.println("overlay policy tests done");
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");
