@@ -91,13 +91,13 @@ void showCompletion() {
     headline.setPadding(0, host.dp(8), 0, host.dp(2));
     col.addView(headline);
     TextView sub = host.sheets.sheetText(clean && host.attempt.autofinished
-            ? "✨ Clean solve — no host.hearts, no hints! "
+            ? "✨ Clean solve — no hearts, no hints! "
                     + "⚓ Autofinished the forced endgame."
             : host.attempt.autofinished
             ? "⚓ Autofinished — the last forced Mates were "
                     + "placed for you."
             : clean
-            ? "✨ Clean solve — no host.hearts, no hints!"
+            ? "✨ Clean solve — no hearts, no hints!"
             : "Every Mate found his spot. Nicely done, Captain.");
     sub.setGravity(Gravity.CENTER);
     col.addView(sub);
@@ -184,7 +184,7 @@ void showCompletion() {
                             ? "clean · autofinished"
                             : host.attempt.autofinished ? "autofinished"
                             : clean ? "clean solve \u2728"
-                            : "this host.board"));
+                            : "this board"));
     statCardRow(col,
             statCard(IconView.FLAME, 0xFFEF9F76,
                     String.valueOf(streak),
@@ -218,7 +218,7 @@ void showCompletion() {
         actions.addView(completionButton("Done", false, v -> {
             if (holder[0] != null) holder[0].dismiss();
         }));
-        actions.addView(completionButton("New host.puzzle", true, v -> {
+        actions.addView(completionButton("New puzzle", true, v -> {
             if (holder[0] != null) holder[0].dismiss();
             host.loadLevel(host.level + 1);
         }));
@@ -230,17 +230,17 @@ void showCompletion() {
 }
 void confirmResetStats() {
     AlertDialog dialog = host.showPausedDialog(new AlertDialog.Builder(host)
-            .setTitle("Reset host.stats?")
-            .setMessage("This permanently wipes your local Matedoku host.stats:\n"
+            .setTitle("Reset stats?")
+            .setMessage("This permanently wipes your local Matedoku stats:\n"
                     + "• Board records, personal bests and history\n"
                     + "• Aggregates, mastery, and time-vs-par\n"
                     + "• Solve and daily streaks\n"
                     + "• Milestones and solved totals\n\n"
-                    + "Kept: the current host.board, your progress, "
+                    + "Kept: the current board, your progress, "
                     + "and all settings/preferences.\n\n"
                     + "This cannot be undone.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Reset host.stats", (d, w) -> resetStats()));
+            .setPositiveButton("Reset stats", (d, w) -> resetStats()));
     Button destructive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
     if (destructive != null) destructive.setTextColor(0xFFFF8A8A);
     Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
@@ -258,7 +258,7 @@ void resetStats() {
     editor.putString("statsAgg", host.stats.encode())
             .putString(PersonalBests.PREF_KEY,
                     host.personalBests.encode())
-            .putInt("host.completed", 0);
+            .putInt("completed", 0);
     editor.commit();
 
     // The current host.board stays playable. If its host.attempt has not been
@@ -329,7 +329,7 @@ void addRecordStrip(LinearLayout col, int grade,
             detail = "Personal best set: " + fmtTime(o.timeMs)
                     + " \u00B7 " + o.badge()
                     + (o.clean || o.autofinished ? ""
-                            : " (hints/host.hearts still count)");
+                            : " (hints/hearts still count)");
             stroke = 0xFFA6D189;
             break;
         case PersonalBests.OUTCOME_NEW_RECORD:
@@ -421,7 +421,7 @@ void addRecordsGrid(LinearLayout col, boolean zen) {
             ? "Boards Zen touched at any point land here."
             : "Finish it counts here, badged autofinished.");
     host.sheets.helperText(col, overall == null
-            ? "No " + mode + " records yet \u2014 solve a host.board "
+            ? "No " + mode + " records yet \u2014 solve a board "
                     + "and its cell fills in, Captain."
             : "Fastest " + mode + " overall: "
                     + fmtTime(overall.timeMs) + " \u00B7 "
@@ -535,7 +535,7 @@ void addRecordsGrid(LinearLayout col, boolean zen) {
                         + fmtTime(e.timeMs) + ", " + e.badge()
                         + ", set " + fmtDate(e.timestamp)
                         + ", hints " + e.hints
-                        + ", host.hearts lost " + e.heartsLost
+                        + ", hearts lost " + e.heartsLost
                         + (e.restarts > 0
                                 ? ", restarts " + e.restarts
                                 : ""));
@@ -723,7 +723,7 @@ void showStats() {
 
     // ---- mastery by grade: bar = clean rate ----
     col.addView(host.sheets.sectionLabel("MASTERY BY GRADE"));
-    host.sheets.helperText(col, "Bar = clean solves (no host.hearts lost, "
+    host.sheets.helperText(col, "Bar = clean solves (no hearts lost, "
             + "no hints, no Finish it).");
     for (int g = 1; g <= 5; g++) {
         Stats.Bucket b = host.stats.byGrade[g];
@@ -839,7 +839,7 @@ void showStats() {
     col.addView(host.sheets.sectionLabel("MILESTONES"));
     host.sheets.infoRow(col, IconView.CHECK, "First clean solve",
             host.stats.firstCleanSolve == 0
-                    ? "Not yet \u2014 no host.hearts, no hints."
+                    ? "Not yet \u2014 no hearts, no hints."
                     : fmtDate(host.stats.firstCleanSolve));
     host.sheets.infoRow(col, IconView.STATS, "First Master clear",
             host.stats.firstMasterClear == 0
@@ -876,7 +876,7 @@ void showStats() {
         String detail = df.format(new java.util.Date(r.timestamp))
                 + " \u00B7 " + fmtTime(r.timeMs)
                 + " (par " + fmtTime(r.parMs) + ")"
-                + " \u00B7 host.hearts -" + r.heartsLost
+                + " \u00B7 hearts -" + r.heartsLost
                 + " \u00B7 hints " + r.hintsSpent
                 + " \u00B7 drafts " + r.draftsUsed;
         LinearLayout row = new LinearLayout(host);

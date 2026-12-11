@@ -392,13 +392,13 @@ void showGameSheet() {
     col.addView(sectionLabel("BOARD"));
     if (host.dailyMode && host.boardSolved) {
         statusCard(col, IconView.LOCK, "Daily solved \u2014 locked",
-                "Final host.board until tomorrow \u00B7 streak "
+                "Final board until tomorrow \u00B7 streak "
                 + host.effectiveDailyStreak());
     }
     if (!host.dailyMode) {
         if (GameState.manualRestartAvailable(host.dailyMode)) {
-            actionRow(col, IconView.RESTART, "Restart this host.board",
-                    "Same host.board \u00B7 host.hearts refilled", v -> {
+            actionRow(col, IconView.RESTART, "Restart this board",
+                    "Same board \u00B7 hearts refilled", v -> {
                         if (holder[0] != null) holder[0].dismiss();
                         host.restart();
                     });
@@ -408,15 +408,15 @@ void showGameSheet() {
         actionRow(col,
                 host.manualPaused ? IconView.PLAY : IconView.PAUSE,
                 host.manualPaused ? "Resume" : "Pause",
-                host.manualPaused ? "Back to the host.board"
-                        : "Clock holds \u00B7 host.board hidden", v -> {
+                host.manualPaused ? "Back to the board"
+                        : "Clock holds \u00B7 board hidden", v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     host.setManualPaused(!host.manualPaused);
                 });
     }
     if (host.puzzle != null && host.boardSolved) {
         actionRow(col, IconView.STATS, "View result",
-                "Time, host.hearts & streak", v -> {
+                "Time, hearts & streak", v -> {
                     if (holder[0] != null) holder[0].dismiss();
                     host.statsSheets.showCompletion();
                 });
@@ -444,8 +444,8 @@ void showGameSheet() {
                     + staged[0] + " \u00B7 " + diffNames[staged[1]];
             createBtn[0].setText(label);
             createBtn[0].setContentDescription(label
-                    + " host.puzzle. Deals a fresh host.board; current "
-                    + "host.board is discarded.");
+                    + " puzzle. Deals a fresh board; current "
+                    + "board is discarded.");
         };
         col.addView(sectionLabel("NEW PUZZLE \u00B7 GRID SIZE"));
         choiceRow(col,
@@ -500,7 +500,7 @@ void showHelp() {
     diagramCard.setPadding(host.dp(16), host.dp(14), host.dp(16), host.dp(10));
     diagramCard.setBackground(rounded(MANTLE, 14, SURFACE0));
     HelpDiagramView diagram = new HelpDiagramView(host);
-    diagram.setContentDescription("Example host.board: one Mate placed, "
+    diagram.setContentDescription("Example board: one Mate placed, "
             + "faint X marks on its row, column, colour region and "
             + "touching squares, one bold manual X, one draft ghost");
     int diagramDp = Math.min(240, Math.max(180,
@@ -541,31 +541,31 @@ void showHelp() {
             + "to erase instead.");
 
     col.addView(sectionLabel("HEARTS & THE DAILY"));
-    infoRow(col, IconView.HEART, "Three host.hearts",
-            "Only a wrong Mate costs one (plus the opt-in host.timer "
+    infoRow(col, IconView.HEART, "Three hearts",
+            "Only a wrong Mate costs one (plus the opt-in timer "
             + "strike in Settings) \u2014 hints never do. Lose all "
-            + "three and the host.board restarts, host.hearts refilled "
+            + "three and the board restarts, hearts refilled "
             + "\u2014 your streak survives.");
     infoRow(col, IconView.LOCK, "Daily locks once solved",
-            "The solved daily is final until tomorrow: no host.restart, "
+            "The solved daily is final until tomorrow: no restart, "
             + "no replay. View or share the result from the menu. "
             + "Daily grades ramp through the week: gentler "
             + "Mon\u2013Tue, harder Wed\u2013Fri (Expert at most), "
             + "Master only on Sat\u2013Sun, Sunday hardest.");
     infoRow(col, IconView.FLAME, "Streaks",
-            "Flame by the host.board: daily streak in Daily, solve "
+            "Flame by the board: daily streak in Daily, solve "
             + "streak in Endless.");
 
     col.addView(sectionLabel("RECORDS"));
     infoRow(col, IconView.STATS, "Personal bests",
-            "Your fastest solve for each host.board size \u00D7 "
+            "Your fastest solve for each board size \u00D7 "
             + "grade, Daily and Endless together \u2014 the "
             + "full grids live in Stats \u2192 Records. "
             + "Normal and Zen keep separate records, never "
-            + "mixed: a host.board Zen touched at any point counts "
+            + "mixed: a board Zen touched at any point counts "
             + "as Zen. In Normal, Finish it solves count too, "
             + "badged autofinished. Hints, "
-            + "host.hearts lost and restarts still count; a record "
+            + "hearts lost and restarts still count; a record "
             + "is badged clean only for a clean, "
             + "never-restarted solve, otherwise assisted. "
             + "Matching your best to the second ties it "
@@ -573,23 +573,23 @@ void showHelp() {
 
     col.addView(sectionLabel("TOOLS"));
     infoRow(col, IconView.HINT, "Hint ladder \u2014 3 credits",
-            "Hints have their own budget: 3 ladders per host.board "
-            + "host.attempt (badge = credits left; unlimited in Zen), "
+            "Hints have their own budget: 3 ladders per board "
+            + "attempt (badge = credits left; unlimited in Zen), "
             + "never a heart. One credit buys a whole ladder "
             + "for one deduction: tap for a nudge (technique + "
             + "highlighted row/column/colour, no answer), tap "
             + "again for the forced \u2715 eliminations, tap "
             + "again to reveal the Mate. Escalating the same "
             + "deduction is free; a new deduction costs a new "
-            + "credit. A solve with any host.hint or heart lost "
+            + "credit. A solve with any hint or heart lost "
             + "is not a clean solve; Finish it alone is.");
     infoRow(col, IconView.DRAFT, "Draft \u2014 ghost Mates",
             "Lavender frame + DRAFT chip mean Draft is on. Ghosts "
             + "are free, never checked, never count toward "
-            + "winning, but capped at once by host.board size: "
+            + "winning, but capped at once by board size: "
             + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
             + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. The Draft "
-            + "button badge and chip show count/limit (this host.board: "
+            + "button badge and chip show count/limit (this board: "
             + host.draftCountLabel() + "). Removing or clearing a ghost "
             + "frees its slot. Tap Draft again with ghosts showing "
             + "to clear them and stay in Draft; tap again with none "
@@ -598,7 +598,7 @@ void showHelp() {
             + "ghost (Settings toggle, default on) \u2014 it never "
             + "commits a ghost as a Mate and never costs a heart.");
     infoRow(col, IconView.UNDO, "Undo",
-            "Steps back one move, host.hearts included.");
+            "Steps back one move, hearts included.");
     infoRow(col, IconView.CHECK, "Finish it \u2014 forced endgame",
             "When every remaining Mate is forced \u2014 the only "
             + "square left in its row, column and colour given "
@@ -612,7 +612,7 @@ void showHelp() {
             + "Draft mode; turn it off in Settings \u2192 Finish it.");
 
     col.addView(sectionLabel("GRADES"));
-    helperText(col, "The hardest technique the host.board needs:");
+    helperText(col, "The hardest technique the board needs:");
     String[][] grades = {
             {"Easy", "forced singles"},
             {"Medium", "+ pointing / locking"},
@@ -652,9 +652,9 @@ void showHelp() {
             "The clock shows time left to par (then + over par); "
             + "the result sheet shows your elapsed time. Pauses "
             + "for sheets, dialogs and backgrounding. Tap the "
-            + "host.timer to pause; behaviour (soft par / hard limit / "
+            + "timer to pause; behaviour (soft par / hard limit / "
             + "strike) lives in Settings. Leaving the app keeps "
-            + "your exact host.board, marks, host.hearts and clock.");
+            + "your exact board, marks, hearts and clock.");
 
     col.addView(sectionLabel("SCREEN"));
     infoRow(col, IconView.SETTINGS, "Keep screen awake",
@@ -687,8 +687,8 @@ void showSettings() {
             host.updateStatus();
             fill[0].run();
         });
-        helperText(col, "No host.hearts, unlimited hints, "
-                + "no host.timer pressure. Boards Zen touches set "
+        helperText(col, "No hearts, unlimited hints, "
+                + "no timer pressure. Boards Zen touches set "
                 + "Zen records, separate from Normal.");
 
         col.addView(sectionLabel("TIMER"));
@@ -732,7 +732,7 @@ void showSettings() {
                 + "Mate is a forced single, a Finish it button "
                 + "places them for you \u2014 no heart cost, but "
                 + "the solve is marked autofinished; clean "
-                + "depends only on host.hearts and hints.");
+                + "depends only on hearts and hints.");
 
         col.addView(sectionLabel("DRAFT"));
         subLabel(col, "Allow Draft");
@@ -751,10 +751,10 @@ void showSettings() {
         // Explanatory limit line: the full size table plus
         // this host.board's live count/limit. No mode selector —
         // the cap is concurrent only (see DraftLimit).
-        helperText(col, "Ghost limit at once by host.board size: "
+        helperText(col, "Ghost limit at once by board size: "
                 + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
                 + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. "
-                + "This host.board: " + host.draftCountLabel() + " ghosts. "
+                + "This board: " + host.draftCountLabel() + " ghosts. "
                 + "Removing or clearing a ghost frees its slot.");
         subLabel(col, "Double-tap exits Draft");
         choiceRow(col, new String[]{"Off", "On"},
@@ -773,8 +773,8 @@ void showSettings() {
                 + "none to exit. Long-press Draft also clears.");
 
         col.addView(sectionLabel("STATS"));
-        actionRow(col, IconView.TRASH, "Reset host.stats\u2026",
-                "Wipes host.stats only \u00B7 host.board & settings kept",
+        actionRow(col, IconView.TRASH, "Reset stats\u2026",
+                "Wipes stats only \u00B7 board & settings kept",
                 0xFFFF8A8A, v -> host.statsSheets.confirmResetStats());
         closeFooter(col, holder);
     };

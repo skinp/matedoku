@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.22 (versionCode 23) — 2026-12-11
+
+Refactor release, no behaviour change. Grades, par times, daily
+seeding, persistence keys/encodings and zero permissions unchanged.
+
+- **MainActivity god-class split** (5,022 → ~934 lines): Theme,
+  Assets, Logo/Help/Hearts/Bubbles views, IconView, BoardView
+  (behind a Host interface), Sheets, StatsSheets, GameStore
+  persistence adapter, Chrome layout/status, GameController,
+  TimerDialogs — each extraction an isolated commit, compile-
+  checked; full harness green. Class map in DESIGN.md §16.1.
+- `test.sh` now compiles every pure-Java src file (skips files
+  importing `android.*`) instead of excluding MainActivity by name.
+
 ## 1.21 (versionCode 22) — 2026-12-11
 
 Clean-solve semantics release. Grades, par times, and daily seeding

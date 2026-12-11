@@ -315,7 +315,7 @@ void hint() {
         return;
     if (host.manualPaused) {
         Toast.makeText(host,
-                "Resume the host.board first, Captain ⚓",
+                "Resume the board first, Captain ⚓",
                 Toast.LENGTH_SHORT).show();
         return;
     }
@@ -341,9 +341,9 @@ void hint() {
         return;
     }
     if (decision == HintPolicy.BUDGET_EXHAUSTED) {
-        String msg = "No hint credits left this host.board ("
+        String msg = "No hint credits left this board ("
                 + HintPolicy.BUDGET + " ladders used) — "
-                + "host.hearts untouched ⚓";
+                + "hearts untouched ⚓";
         Toast.makeText(host, msg, Toast.LENGTH_LONG).show();
         if (host.board != null) host.board.announceForAccessibility(msg);
         return;
@@ -738,8 +738,8 @@ void lose() {
     host.refreshFinishButton();
     host.persistGameState();
     host.showPausedDialog(new AlertDialog.Builder(host)
-            .setTitle("Out of host.hearts")
-            .setMessage("No penalty — just try the same host.board again, "
+            .setTitle("Out of hearts")
+            .setMessage("No penalty — just try the same board again, "
                     + "or switch on Zen mode for unlimited mistakes "
                     + "and unlimited hints.")
             .setCancelable(false)

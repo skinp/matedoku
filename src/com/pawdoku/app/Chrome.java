@@ -55,7 +55,7 @@ void buildUi() {
         root.addView(rail, new LinearLayout.LayoutParams(
                 host.dp(host.layout.railDp), LinearLayout.LayoutParams.MATCH_PARENT));
         host.board = new BoardView(host, host);
-        host.board.setContentDescription("Matedoku host.board");
+        host.board.setContentDescription("Matedoku board");
         // Strip stays attached above the grid in landscape too.
         LinearLayout boardWrap = new LinearLayout(host);
         boardWrap.setOrientation(LinearLayout.VERTICAL);
@@ -102,7 +102,7 @@ void buildUi() {
         gapLp.gravity = Gravity.CENTER_HORIZONTAL;
         root.addView(stripGap, gapLp);
         host.board = new BoardView(host, host);
-        host.board.setContentDescription("Matedoku host.board");
+        host.board.setContentDescription("Matedoku board");
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 host.dp(host.layout.boardSideDp), host.dp(host.layout.boardSideDp));
         bp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -384,7 +384,7 @@ LinearLayout makeBottomBar() {
     bottom.addView(host.undoButton);
     host.hintButton = bottomButton(IconView.HINT, "Hint",
             "Hint ladder: nudge, elimination, reveal. "
-                    + "3 credits per host.board, host.hearts untouched",
+                    + "3 credits per board, hearts untouched",
             v -> host.hint());
     host.hintButton.setOnLongClickListener(v -> {
         Toast.makeText(host, host.zen
@@ -392,13 +392,13 @@ LinearLayout makeBottomBar() {
                 : "Hint credits: "
                         + HintPolicy.hintsLeft(host.attempt.hints)
                         + " of " + HintPolicy.BUDGET
-                        + " left this host.board (host.hearts untouched)",
+                        + " left this board (hearts untouched)",
                 Toast.LENGTH_SHORT).show();
         return true;
     });
     bottom.addView(host.hintButton);
     host.draftButton = bottomButton(IconView.DRAFT, "Draft",
-            "Draft mode: ghost Mates, free and unchecked, capped by host.board size",
+            "Draft mode: ghost Mates, free and unchecked, capped by board size",
             v -> host.onDraftButton());
     // Long-press clears ghosts in place (stays in/out of Draft),
     // same clear as a reclick while Draft is on.
@@ -485,15 +485,15 @@ void updateStatus() {
     if (host.gameButton != null) {
         host.gameButton.modeText = host.dailyMode ? "Daily" : "Endless";
         host.gameButton.setContentDescription(host.dailyMode
-                ? "Game menu, daily host.puzzle"
-                : "Game menu, endless host.puzzle");
+                ? "Game menu, daily puzzle"
+                : "Game menu, endless puzzle");
         host.gameButton.invalidate();
     }
 
     host.heartsView.zen = host.zen;
     host.heartsView.hearts = host.hearts;
-    host.heartsView.setContentDescription(host.zen ? "Zen mode, no host.hearts"
-            : host.hearts + " of 3 host.hearts left");
+    host.heartsView.setContentDescription(host.zen ? "Zen mode, no hearts"
+            : host.hearts + " of 3 hearts left");
     host.heartsView.invalidate();
 
     host.bubblesView.total = size;
@@ -514,7 +514,7 @@ void updateStatus() {
                         + "a nudge, tap again to escalate."
                 : "Hint ladder, " + left + " of "
                         + HintPolicy.BUDGET + " credits left "
-                        + "this host.board. Tap for a nudge, tap "
+                        + "this board. Tap for a nudge, tap "
                         + "again to escalate for free. "
                         + "Hearts are never spent on hints.");
         host.hintButton.invalidate();
@@ -581,7 +581,7 @@ void refreshDraftAllowance() {
                 ? "Draft mode off, " + host.draftCountLabel() + " ghosts. "
                         + "Tap to turn Draft on: ghost Mates, free "
                         + "and unchecked, at most " + host.draftLimit()
-                        + " at once on this host.board."
+                        + " at once on this board."
                 : ghosts > 0
                 ? "Draft mode on, " + host.draftCountLabel() + " ghosts. "
                         + "Tap to clear all ghosts and stay in Draft. "
@@ -600,9 +600,9 @@ void refreshDraftAllowance() {
     }
     if (host.board != null)
         host.board.setContentDescription(host.draftMode && host.draftEnabled
-                ? "Matedoku host.board, Draft mode on, "
+                ? "Matedoku board, Draft mode on, "
                         + host.draftCountLabel() + " ghosts"
-                : "Matedoku host.board");
+                : "Matedoku board");
     refreshClearDrafts();
 }
 void refreshClearDrafts() {

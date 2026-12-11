@@ -1,5 +1,7 @@
 package com.pawdoku.app;
 
+import android.content.SharedPreferences;
+
 /**
  * Persistence adapter: every SharedPreferences read/write for
  * settings, timer state, dual-slot game snapshots, legacy drafts,
@@ -16,11 +18,11 @@ final class GameStore {
     }
 
 void save() {
-    host.prefs.edit().putInt("host.level", host.level).putBoolean("host.zen", host.zen)
-            .putInt("host.completed", host.completed).putInt("host.diffPref", host.diffPref)
-            .putInt("host.timerMode", host.timerMode)
-            .putBoolean("host.draftEnabled", host.draftEnabled)
-            .putBoolean("host.doubleTapDraftExit", host.doubleTapDraftExit)
+    host.prefs.edit().putInt("level", host.level).putBoolean("zen", host.zen)
+            .putInt("completed", host.completed).putInt("diffPref", host.diffPref)
+            .putInt("timerMode", host.timerMode)
+            .putBoolean("draftEnabled", host.draftEnabled)
+            .putBoolean("doubleTapDraftExit", host.doubleTapDraftExit)
             .putBoolean(ScreenAwake.PREF_KEY, host.keepScreenAwake)
             .putBoolean(AutoFinish.PREF_KEY, host.finishEnabled)
             .apply();

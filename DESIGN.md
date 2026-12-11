@@ -7,7 +7,7 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.21** (versionCode 22) in
+**Reference implementation:** Android, **v1.22** (versionCode 23) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
@@ -1625,6 +1625,34 @@ These notes guide the iOS build; §§2–15 remain normative.
     are the records system. Do not add without an §18 decision.
   - *iCloud sync:* likewise out of scope; state is on-device only.
   - *Notifications:* no daily-reminder nagging by default (§1).
+
+### 16.1 Android code architecture (v1.22 refactor)
+
+Behaviour-preserving split of the former 5,022-line
+`MainActivity` god class (now ~934 lines: fields, lifecycle,
+delegates). Each extraction was an isolated commit; pure-logic
+classes stay Android-free and JVM-tested (`test.sh` compiles
+every src file that does not import `android.*`).
+
+| Class | Responsibility |
+|---|---|
+| `MainActivity` | Activity lifecycle, shared state fields, wiring/delegates |
+| `GameController` | Load/deal Daily+Endless, restart, undo, hint driving, draft, Finish cascade, Mate/X/drag semantics, win/lose, attempt recording |
+| `Chrome` | Main-screen layout construction + status rendering |
+| `Sheets` | Game menu / help / settings + shared sheet kit |
+| `StatsSheets` | Completion, stats dashboard, records, share, reset |
+| `GameStore` | All SharedPreferences persistence (keys unchanged) |
+| `TimerDialogs` | Timer driving, manual pause, keep-awake, paused dialogs |
+| `BoardView` (+ `Host` interface) | Board rendering + touch gestures; no game rules |
+| `IconView`, `LogoView`, `HelpDiagramView`, `HeartsView`, `BubblesView` | Drawn chrome views |
+| `Theme`, `Assets` | Frappé tokens/grade colours; Mate artwork loading |
+| Pure logic | `Puzzle`, `HintLadder`, `HintPolicy`, `Eliminations`, `AutoFinish`, `DraftLimit`, `DragStroke`, `UndoStack`, `AttemptTracker`, `GameTimer`, `GameState`, `Stats`, `PersonalBests`, `UiSpec`, `ScreenAwake` |
+
+State fields remain on the activity and are shared with the
+collaborators above (package-private); a future step could move
+them into an explicit `GameSession` object, but that is a
+behaviour-risking change and was deliberately not bundled into
+the mechanical refactor.
 
 ---
 
