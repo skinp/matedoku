@@ -75,6 +75,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     final StatsSheets statsSheets = new StatsSheets(this);
     final GameStore store = new GameStore(this);
     final Chrome chrome = new Chrome(this);
+    final GameController controller = new GameController(this);
     BoardView board;
     TextView timerView, gradePill, sizeView, streakView, draftChip;
     LinearLayout streakBox;
@@ -196,6 +197,33 @@ public class MainActivity extends Activity implements BoardView.Host {
     void updateDraftUi() { chrome.updateDraftUi(); }
     void refreshDraftAllowance() { chrome.refreshDraftAllowance(); }
     void refreshClearDrafts() { chrome.refreshClearDrafts(); }
+
+
+    void loadLevel(int lvl) { controller.loadLevel(lvl); }
+    void loadLevel(int lvl, boolean a) { controller.loadLevel(lvl, a); }
+    void loadLevel(int lvl, boolean a, int d) { controller.loadLevel(lvl, a, d); }
+    void lose() { controller.lose(); }
+    void loadDaily() { controller.loadDaily(); }
+    void loadDaily(boolean a) { controller.loadDaily(a); }
+    void restart() { controller.restart(); }
+    public void pushUndo() { controller.pushUndo(); }
+    public void undo() { controller.undo(); }
+    void hint() { controller.hint(); }
+    void onDraftButton() { controller.onDraftButton(); }
+    public void draftTap(int r, int c) { controller.draftTap(r, c); }
+    void clearDrafts(boolean t) { controller.clearDrafts(t); }
+    void finishIt() { controller.finishIt(); }
+    public boolean isAutoX(int r, int c) { return controller.isAutoX(r, c); }
+    public void toggleCat(int r, int c) { controller.toggleCat(r, c); }
+    public void toggleX(int r, int c) { controller.toggleX(r, c); }
+    public void dragApply(int r, int c, int m) { controller.dragApply(r, c, m); }
+    int ghostCount() { return controller.ghostCount(); }
+    int draftLimit() { return controller.draftLimit(); }
+    String draftCountLabel() { return controller.draftCountLabel(); }
+    boolean hasDrafts() { return controller.hasDrafts(); }
+    int effectiveDailyStreak() { return controller.effectiveDailyStreak(); }
+    static int todayInt() { return GameController.todayInt(); }
+    static int dateInt(java.util.Calendar cal) { return GameController.dateInt(cal); }
 
     // ---- BoardView.Host ----
     public Puzzle puzzle() { return puzzle; }
@@ -643,126 +671,12 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     /** Apply a snapshot onto a freshly regenerated identical puzzle. */
-    void applySnapshot(GameState g) {
-        state = g.state;
-        // v1.13 cap: a legacy board may carry more ghosts than its
-        // size allows; keep the first limit-many. A finished
-        // (locked daily) board is final and left exactly as saved.
-        if (!g.boardDone) DraftLimit.trimExcess(state);
-        hearts = g.hearts;
-        hintR = g.hintR; hintC = g.hintC;
-        hintStep = g.hintStep;
-        hintTechnique = g.hintTechnique;
-        hintTargetR = g.hintTargetR;
-        hintTargetC = g.hintTargetC;
-        hintKey = g.hintKey;
-        hintHighlight = g.hintHighlight;
-        hintStep2 = g.hintStep2;
-        // Pre-v1.16 migration: a legacy glowing hint was a paid
-        // reveal. Keep it revealed (re-taps free via the target
-        // match in hint()), count already-used hints toward the
-        // new budget via attempt.hints below, hearts unchanged.
-        if (hintStep == 0 && hintR >= 0 && !g.boardDone) {
-            hintStep = 3;
-            hintTechnique = HintLadder.NUDGE;
-            hintTargetR = hintR;
-            hintTargetC = hintC;
-            hintKey = "LEGACY:" + hintR + "," + hintC;
-            hintHighlight = new boolean[puzzle.n][puzzle.n];
-            hintHighlight[hintR][hintC] = true;
-            hintStep2 = new boolean[puzzle.n][puzzle.n];
-        }
-        if (hintStep > 0 && !g.boardDone) showHintBanner();
-        else hideHintBanner();
-        // Settings (zen/timerMode/draft) are global prefs and
-        // win over the snapshot copy; only per-board toggles restore.
-        draftMode = g.draftMode && draftEnabled;
-        manualPaused = g.manualPaused && !g.boardDone;
-        boardDone = g.boardDone;
-        boardSolved = g.boardSolved;
-        boardRestarts = g.boardRestarts;
-        attempt.heartsLost = g.attempt.heartsLost;
-        attempt.hints = g.attempt.hints;
-        attempt.drafts = g.attempt.drafts;
-        attempt.strikes = g.attempt.strikes;
-        attempt.mistakes = g.attempt.mistakes;
-        attempt.actions = g.attempt.actions;
-        attempt.recorded = g.attempt.recorded;
-        attempt.autofinished = g.attempt.autofinished;
-        attempt.zenUsed = g.attempt.zenUsed;
-        attempt.matePlaced = g.attempt.matePlaced;
-        recordOutcome = PersonalBests.Outcome.decode(g.recordOutcome);
-        dailyAlgo = g.dailyAlgo;
-        // Playing on in Zen makes this a Zen attempt; a legacy
-        // solved board (no stored outcome) takes its mode from
-        // the snapshot's Zen flag as the best available guess.
-        if (zen && !boardDone) attempt.zenUsed = true;
-        if (boardSolved && g.zen && recordOutcome == null)
-            attempt.zenUsed = true;
-        undoStack.restoreAll(g.undoEntries);
-        recountCats();
-        long par = Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L;
-        long now = System.currentTimeMillis();
-        timer.restore(par, g.elapsedMs, g.remainingMs, g.overtime, now);
-        if (activityResumed && dialogDepth == 0 && !manualPaused && !boardDone)
-            timer.resume(now);
-        save();
-    }
 
-    void dealFresh(Puzzle p) {
-        clearHintLadder(); // fresh attempt, fresh hint budget
-        state = new int[p.n][p.n];
-        if (!dailyMode) restoreDrafts(); // legacy endless drafts
-        DraftLimit.trimExcess(state); // v1.13 size cap on legacy ghosts
-        hearts = 3;
-        catsPlaced = 0;
-        boardSolved = false;
-        resetTimer();
-        resetAttempt();
-        // Restored legacy ghosts were real draft placements; keep
-        // the stats draft count at least that honest.
-        attempt.drafts = Math.max(attempt.drafts, ghostCount());
-        store.restoreTimerState(); // legacy per-board clock, if any
-    }
+
+
 
     /** Locked daily with no snapshot (e.g. solved before v1.11). */
-    void dealLockedDaily(Puzzle p) {
-        clearHintLadder();
-        state = new int[p.n][p.n];
-        for (int r = 0; r < p.n; r++)
-            state[r][p.solutionCol[r]] = Eliminations.MATE;
-        catsPlaced = p.n;
-        hearts = 3;
-        draftMode = false;
-        manualPaused = false;
-        boardDone = true;
-        boardSolved = true;
-        resetAttempt();
-        attempt.recorded = true;
-        long par = Puzzle.parSeconds(p.n, p.grade()) * 1000L;
-        long elapsed = 0;
-        // Recover the result from the stats log if it is there.
-        java.util.List<Stats.Record> log =
-                Stats.parseLog(prefs.getString("statsLog", ""));
-        for (int i = log.size() - 1; i >= 0; i--) {
-            Stats.Record r = log.get(i);
-            if ("daily".equals(r.mode) && r.level == dailyDateInt
-                    && r.result == Stats.RESULT_SOLVED) {
-                elapsed = r.timeMs;
-                hearts = Math.max(0, 3 - r.heartsLost);
-                attempt.heartsLost = r.heartsLost;
-                attempt.hints = r.hintsSpent;
-                attempt.drafts = r.draftsUsed;
-                attempt.strikes = r.strikes;
-                attempt.autofinished = r.autofinished;
-                attempt.zenUsed = r.zen;
-                boardRestarts = r.restarts;
-                break;
-            }
-        }
-        long now = System.currentTimeMillis();
-        timer.restore(par, elapsed, par - elapsed, elapsed > par, now);
-    }
+
 
     /** Record a discarded saved Endless board as abandoned (once;
      *  v1.19: only if the attempt had started — a Mate placed,
@@ -771,11 +685,9 @@ public class MainActivity extends Activity implements BoardView.Host {
      *  nothing). */
 
 
-    void loadLevel(final int lvl) { loadLevel(lvl, true); }
 
-    void loadLevel(final int lvl, boolean abandonCurrent) {
-        loadLevel(lvl, abandonCurrent, diffPref);
-    }
+
+
 
     /**
      * Deal an Endless board, optionally applying a staged
@@ -785,86 +697,19 @@ public class MainActivity extends Activity implements BoardView.Host {
      * Abandonment gate lives in recordAttempt (v1.19): discarding
      * an unstarted board records nothing.
      */
-    void loadLevel(final int lvl, boolean abandonCurrent,
-                   int newDiffPref) {
-        if (finishing) return; // cascade first (under ~2s)
-        final int generation = ++loadGeneration;
-        final boolean wasDaily = dailyMode;
-        persistGameState(); // outgoing board, under its own mode key
-        // Only same-mode board replacement abandons the attempt;
-        // Daily <-> Endless switches pause it (snapshot restores it).
-        if (abandonCurrent && !dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
-        diffPref = newDiffPref;
-        dailyMode = false;
-        manualPaused = false;
-        boardDone = false;
-        boardSolved = false;
-        boardRestarts = 0;
-        level = lvl;
-        generating = true;
-        puzzle = null;
-        clearHintLadder(); // outgoing snapshot already persisted
-        undoStack.clear();
-        prefs.edit().putBoolean("lastModeDaily", false).apply();
-        updateStatus();
-        board.invalidate();
-        final GameState snapshot = store.savedSnapshot("savedEndless");
-        if (snapshot != null && !snapshot.matchesEndless(lvl, diffPref)) {
-            // Explicit Endless discard (new/size/difficulty): record
-            // abandoned once, slot not kept for replay. When the
-            // discarded board is the current one, recordAttempt
-            // above already did it; from Daily, record the slot.
-            if (wasDaily) store.recordAbandonedSnapshot(snapshot);
-            prefs.edit().remove("savedEndless").apply();
-        }
-        genPool.execute(() -> {
-            final Puzzle p = Puzzle.forLevel(lvl, diffPref);
-            ui.post(() -> {
-                if (generation != loadGeneration) return; // superseded
-                puzzle = p;
-                generating = false;
-                if (snapshot != null && snapshot.matchesEndless(lvl, diffPref)
-                        && snapshot.n == p.n) {
-                    applySnapshot(snapshot);
-                } else {
-                    dealFresh(p);
-                }
-                save();
-                persistGameState();
-                updateStatus();
-                updateDraftUi();
-                board.invalidate();
-                if (boardDone && !boardSolved) lose();
-            });
-        });
-    }
 
-    static int dateInt(java.util.Calendar cal) {
-        return cal.get(java.util.Calendar.YEAR) * 10000
-                + (cal.get(java.util.Calendar.MONTH) + 1) * 100
-                + cal.get(java.util.Calendar.DAY_OF_MONTH);
-    }
 
-    static int todayInt() {
-        return dateInt(java.util.Calendar.getInstance());
-    }
+
+
+
 
     /** Daily streak as displayed: missed full day = 0, yesterday
      *  solved + today pending = still alive. */
-    int effectiveDailyStreak() {
-        return GameState.effectiveDailyStreak(
-                prefs.getInt("dailyStreak", 0),
-                prefs.getInt("lastDailyDone", 0),
-                todayInt(), yesterdayInt());
-    }
 
-    static int yesterdayInt() {
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.add(java.util.Calendar.DAY_OF_YEAR, -1);
-        return dateInt(cal);
-    }
 
-    void loadDaily() { loadDaily(true); }
+
+
+
 
     /** Daily mode: deterministic 7x7 from the local date (see Puzzle).
      *  Grade ramp from 2026-12-14 (Master weekends only); an
@@ -874,62 +719,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      *  replay/restart until tomorrow (stats reset reopens it).
      *  Mid-attempt restarts after losing hearts stay allowed
      *  until solved. */
-    void loadDaily(boolean abandonCurrent) {
-        if (finishing) return; // cascade first (under ~2s)
-        final int generation = ++loadGeneration;
-        persistGameState();
-        if (abandonCurrent && dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
-        boardRestarts = 0;
-        dailyMode = true;
-        manualPaused = false;
-        boardDone = false;
-        boardSolved = false;
-        dailyDateInt = todayInt();
-        generating = true;
-        puzzle = null;
-        clearHintLadder(); // outgoing snapshot already persisted
-        undoStack.clear();
-        prefs.edit().putBoolean("lastModeDaily", true).apply();
-        updateStatus();
-        board.invalidate();
-        final int dateInt = dailyDateInt;
-        final GameState snapshot = store.savedSnapshot("savedDaily");
-        // In-progress/solved daily: regenerate with the algorithm
-        // it was dealt under. Fresh daily: algorithm by date cutoff.
-        dailyAlgo = snapshot != null && snapshot.matchesDaily(dateInt)
-                ? snapshot.dailyAlgo
-                : Puzzle.dailyAlgoForDate(dateInt);
-        final int algo = dailyAlgo;
-        final boolean locked = GameState.dailyLocked(
-                prefs.getInt("lastDailyDone", 0), dateInt);
-        if (effectiveDailyStreak() == 0
-                && prefs.getInt("dailyStreak", 0) != 0)
-            prefs.edit().putInt("dailyStreak", 0).apply();
-        genPool.execute(() -> {
-            final Puzzle p = Puzzle.forDaily(dateInt, algo);
-            ui.post(() -> {
-                if (generation != loadGeneration) return; // superseded
-                puzzle = p;
-                generating = false;
-                if (snapshot != null && snapshot.matchesDaily(dateInt)
-                        && snapshot.n == p.n
-                        && (!locked || snapshot.boardSolved)) {
-                    applySnapshot(snapshot);
-                } else if (locked) {
-                    dealLockedDaily(p);
-                } else {
-                    dealFresh(p);
-                }
-                persistGameState();
-                updateStatus();
-                updateDraftUi();
-                board.invalidate();
-                if (boardDone && !boardSolved) {
-                    lose();
-                }
-            });
-        });
-    }
+
 
     /**
      * Internal restart: Endless manual restart, heart exhaustion,
@@ -940,50 +730,13 @@ public class MainActivity extends Activity implements BoardView.Host {
      * restarts always qualify via hearts lost), hearts refilled,
      * counters and clock reset, solve streak unchanged.
      */
-    void restart() {
-        if (puzzle == null || finishing) return;
-        if (dailyMode && boardSolved) return; // daily locked once solved
-        manualPaused = false;
-        // v1.19: an unstarted restart records nothing and does
-        // not count toward the board's restart tally either.
-        if (attempt.started()) boardRestarts++;
-        recordAttempt(Stats.RESULT_RESTARTED);
-        pushUndo();
-        store.saveDraftsCleared();
-        state = new int[puzzle.n][puzzle.n];
-        hearts = 3;
-        catsPlaced = 0;
-        clearHintLadder(); // new attempt, hint budget refilled
-        resetTimer();
-        resetAttempt();
-        updateStatus();
-        board.invalidate();
-        persistGameState();
-    }
 
-    public void pushUndo() {
-        if (state == null) return;
-        undoStack.push(state, hearts);
-    }
 
-    public void undo() {
-        if (finishing || undoStack.isEmpty() || puzzle == null
-                || boardDone) return;
-        UndoStack.Entry entry = undoStack.pop();
-        state = entry.state;
-        DraftLimit.trimExcess(state); // legacy snapshots obey the cap
-        hearts = entry.hearts;
-        recountCats();
-        clearHintVisuals(); // credit not refunded; ladder kept
-        updateStatus(); // also refreshes the draft badge/chip
-        board.invalidate();
-        persistGameState();
-    }
 
-    void recountCats() {
-        catsPlaced = 0;
-        for (int[] row : state) for (int v : row) if (v == Eliminations.MATE) catsPlaced++;
-    }
+
+
+
+
 
     /**
      * Hint ladder (v1.16): one credit from the separate hint
@@ -999,101 +752,25 @@ public class MainActivity extends Activity implements BoardView.Host {
      * a new credit; with none left, the tap is refused and
      * hearts/board are untouched.
      */
-    void hint() {
-        if (puzzle == null || generating || boardDone || finishing)
-            return;
-        if (manualPaused) {
-            Toast.makeText(this,
-                    "Resume the board first, Captain ⚓",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        HintLadder.Deduction d = HintLadder.find(puzzle.region,
-                puzzle.solutionCol, state);
-        boolean same = d != null && hintStep > 0 && hintKey != null
-                && (hintKey.equals(d.key)
-                        || (hintStep >= 3
-                                && hintTargetR == d.targetR
-                                && hintTargetC == d.targetC));
-        int decision = HintPolicy.decide(d != null, same, hintStep,
-                zen, attempt.hints);
-        if (decision == HintPolicy.NO_TARGET) {
-            Toast.makeText(this, "Every Mate is placed ⚓",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (decision == HintPolicy.ALREADY_REVEALED) {
-            applyHintStep(d, 3); // restore glow/banner, no charge
-            Toast.makeText(this,
-                    "That Mate is already glowing — no extra charge ⚓",
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (decision == HintPolicy.BUDGET_EXHAUSTED) {
-            String msg = "No hint credits left this board ("
-                    + HintPolicy.BUDGET + " ladders used) — "
-                    + "hearts untouched ⚓";
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            if (board != null) board.announceForAccessibility(msg);
-            return;
-        }
-        attempt.actions++;
-        if (decision == HintPolicy.ESCALATE_FREE) {
-            applyHintStep(d, Math.min(3, hintStep + 1));
-        } else { // USE_CREDIT or FREE_ZEN: new ladder, step 1
-            attempt.hints++; // one credit per ladder, Zen included
-            applyHintStep(d, 1);
-        }
-        String text = HintLadder.explain(hintTechnique, hintKey,
-                hintStep);
-        if (board != null) board.announceForAccessibility(text
-                + (zen ? " Unlimited hints in Zen mode."
-                        : " " + HintPolicy.hintsLeft(attempt.hints)
-                                + " hint credits left."));
-        updateStatus();
-        board.invalidate();
-        persistGameState();
-    }
+
 
     /** Store a ladder step's visuals and show its banner. */
-    void applyHintStep(HintLadder.Deduction d, int step) {
-        hintStep = step;
-        hintTechnique = d.technique;
-        hintKey = d.key;
-        hintTargetR = d.targetR;
-        hintTargetC = d.targetC;
-        hintHighlight = maskOf(d.highlight);
-        hintStep2 = step >= 2 ? maskOf(d.step2Cells) : null;
-        hintR = step >= 3 ? d.targetR : -1;
-        hintC = step >= 3 ? d.targetC : -1;
-        showHintBanner();
-    }
 
-    boolean[][] maskOf(java.util.List<int[]> cells) {
-        boolean[][] mask = new boolean[puzzle.n][puzzle.n];
-        for (int[] cell : cells) mask[cell[0]][cell[1]] = true;
-        return mask;
-    }
+
+
 
     // ---- draft mode ---------------------------------------------------------
     /** Ghosts on the board right now. */
-    int ghostCount() { return DraftLimit.ghostCount(state); }
+
 
     /** Board size for the draft cap (daily is 7x7). */
-    int boardSize() {
-        return puzzle != null ? puzzle.n
-                : dailyMode ? 7 : Puzzle.sizeForLevel(level);
-    }
+
 
     /** Concurrent ghost cap for the current board. */
-    int draftLimit() {
-        return DraftLimit.limitForSize(boardSize());
-    }
+
 
     /** "count/limit" ghost label, e.g. "2/3". */
-    String draftCountLabel() {
-        return DraftLimit.countLabel(boardSize(), ghostCount());
-    }
+
 
     /**
      * Draft button (v1.13 reclick rule, see DraftLimit): off -> on;
@@ -1102,35 +779,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * present is two taps: clear, then exit. Long-press and the
      * Clear button clear in place without toggling Draft.
      */
-    void onDraftButton() {
-        if (boardDone || finishing) return; // final / cascade
-        resetDraftTapSequence();
-        int action = DraftLimit.reclickAction(draftMode, ghostCount());
-        if (action == DraftLimit.RECLICK_CLEAR_AND_STAY) {
-            clearDrafts(false); // undoable; frees the ghost slots
-            updateDraftUi();
-            persistGameState();
-            Toast.makeText(this, "Drafts cleared \u2014 still in Draft, "
-                    + draftCountLabel() + " ghosts"
-                    + ". Tap Draft again to exit.",
-                    Toast.LENGTH_SHORT).show();
-            if (board != null) board.announceForAccessibility(
-                    "Drafts cleared, still in Draft mode, "
-                    + draftCountLabel() + " ghosts");
-            return;
-        }
-        draftMode = action == DraftLimit.RECLICK_ENTER;
-        updateDraftUi();
-        if (board != null) board.announceForAccessibility(draftMode
-                ? "Draft mode on, " + draftCountLabel() + " ghosts"
-                : "Draft mode off");
-        persistGameState();
-        Toast.makeText(this, draftMode
-                ? "Draft: tap cells to place ghost Mates \u00B7 "
-                        + draftCountLabel() + " ghosts"
-                : "Draft off \u00B7 " + draftCountLabel() + " ghosts",
-                Toast.LENGTH_SHORT).show();
-    }
+
 
     /**
      * Badge/chip allowance: Draft button always carries a
@@ -1143,12 +792,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
 
-    boolean hasDrafts() {
-        if (state == null) return false;
-        for (int[] row : state)
-            for (int v : row) if (v == Eliminations.DRAFT) return true;
-        return false;
-    }
+
 
     /** Clear-drafts control is contextual: only while ghosts exist. */
 
@@ -1162,52 +806,12 @@ public class MainActivity extends Activity implements BoardView.Host {
      * Removing a ghost is always allowed and frees its slot.
      * Returns true if the cell changed.
      */
-    boolean toggleDraft(int r, int c) {
-        if (puzzle == null || !draftEnabled || boardDone || finishing)
-            return false;
-        if (isAutoX(r, c)) return false; // eliminated by a placed Mate
-        if (state[r][c] == Eliminations.DRAFT) {
-            pushUndo(); state[r][c] = Eliminations.EMPTY;
-        } else if (state[r][c] == Eliminations.EMPTY) {
-            if (!DraftLimit.canPlace(puzzle.n, ghostCount())) {
-                onDraftLimitHit();
-                return false;
-            }
-            pushUndo(); state[r][c] = Eliminations.DRAFT;
-            attempt.drafts++; attempt.actions++;
-        } else return false; // real Mate / X marks are not draftable
-        saveDrafts();
-        hideHintBanner();
-        refreshDraftAllowance();
-        board.invalidate();
-        persistGameState();
-        return true;
-    }
+
 
     /** Over-limit feedback: toast + Draft button/chip shake. */
-    void onDraftLimitHit() {
-        String msg = "Draft limit " + draftCountLabel()
-                + " \u2014 remove or clear a ghost first";
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-        if (board != null) board.announceForAccessibility(msg);
-        shake(draftButton);
-        shake(draftChip);
-        refreshDraftAllowance();
-    }
 
-    void shake(View v) {
-        if (v == null || v.getVisibility() != View.VISIBLE) return;
-        v.animate().cancel();
-        v.setTranslationX(0f);
-        v.animate().translationX(dp(5)).setDuration(45)
-                .withEndAction(() -> v.animate().translationX(dp(-5))
-                        .setDuration(70)
-                        .withEndAction(() -> v.animate()
-                                .translationX(0f).setDuration(55)
-                                .start())
-                        .start())
-                .start();
-    }
+
+
 
     // Double-tap-exits-Draft sequence state (v1.12; exit-only
     // since v1.18). The first tap toggles the ghost immediately
@@ -1221,77 +825,11 @@ public class MainActivity extends Activity implements BoardView.Host {
     boolean lastDraftChanged;
     long lastDraftTapTime;
 
-    void resetDraftTapSequence() {
-        lastDraftTapR = lastDraftTapC = -1;
-        lastDraftChanged = false;
-    }
 
-    public void draftTap(int r, int c) {
-        if (puzzle == null || !draftEnabled || boardDone || finishing)
-            return;
-        long now = System.currentTimeMillis();
-        boolean secondTap = doubleTapDraftExit
-                && r == lastDraftTapR && c == lastDraftTapC
-                && now - lastDraftTapTime < 350;
-        if (!secondTap) {
-            lastDraftTapR = r; lastDraftTapC = c;
-            lastDraftTapTime = now;
-            lastDraftPreState = state[r][c];
-            lastDraftCounters = attempt.drafts;
-            lastDraftChanged = toggleDraft(r, c);
-            return;
-        }
-        int preState = lastDraftPreState;
-        if (lastDraftChanged) {
-            if (!undoStack.isEmpty()) undoStack.pop();
-            state[r][c] = preState;
-            if (attempt.drafts > lastDraftCounters) {
-                attempt.drafts--; attempt.actions--;
-            }
-        }
-        resetDraftTapSequence();
-        // Exit only (v1.18): leave Draft, clear every ghost, place
-        // nothing. One undo snapshot restores the ghost board.
-        draftMode = false;
-        boolean hadGhosts = hasDrafts();
-        if (hadGhosts) {
-            pushUndo();
-            for (int i = 0; i < state.length; i++)
-                for (int j = 0; j < state[i].length; j++)
-                    if (state[i][j] == Eliminations.DRAFT)
-                        state[i][j] = Eliminations.EMPTY;
-        }
-        store.saveDraftsCleared();
-        refreshClearDrafts();
-        updateDraftUi();
-        board.invalidate();
-        persistGameState();
-        String msg = hadGhosts ? "Draft off \u00B7 ghosts cleared"
-                : "Draft off";
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-        if (board != null) board.announceForAccessibility(msg);
-    }
 
-    void clearDrafts(boolean toast) {
-        if (boardDone || finishing) return; // final board / cascade
-        if (state == null) { store.saveDraftsCleared(); return; }
-        boolean any = hasDrafts();
-        if (any) {
-            pushUndo();
-            for (int r = 0; r < state.length; r++)
-                for (int c = 0; c < state.length; c++)
-                    if (state[r][c] == Eliminations.DRAFT) state[r][c] = Eliminations.EMPTY;
-        }
-        store.saveDraftsCleared();
-        refreshDraftAllowance();
-        if (board != null) board.invalidate();
-        persistGameState();
-        if (toast) Toast.makeText(this, any
-                ? "Drafts cleared \u00B7 " + draftCountLabel() + " ghosts"
-                : "No drafts to clear \u00B7 " + draftCountLabel()
-                        + " ghosts",
-                Toast.LENGTH_SHORT).show();
-    }
+
+
+
 
     /** Drafts persist across app restart for the same level+preference board. */
 
@@ -1326,172 +864,26 @@ public class MainActivity extends Activity implements BoardView.Host {
      * were hypotheses, and the solved board should not keep them.
      * Input is locked for the cascade's ~0.2s per Mate.
      */
-    void finishIt() {
-        if (finishing || puzzle == null || state == null || boardDone
-                || draftMode || manualPaused || generating) return;
-        final java.util.List<int[]> cells = AutoFinish.remainingCells(
-                puzzle.region, puzzle.solutionCol, state);
-        if (cells == null) { // stale tap: board stopped qualifying
-            refreshFinishButton();
-            return;
-        }
-        finishing = true;
-        attempt.autofinished = true;
-        attempt.actions++;
-        clearHintLadder();
-        for (int r = 0; r < puzzle.n; r++)
-            for (int c = 0; c < puzzle.n; c++)
-                if (state[r][c] == Eliminations.DRAFT)
-                    state[r][c] = Eliminations.EMPTY;
-        store.saveDraftsCleared();
-        refreshFinishButton();
-        updateStatus();
-        board.invalidate();
-        persistGameState();
-        if (board != null) board.announceForAccessibility(
-                "Finishing: placing the last " + cells.size()
-                        + " forced Mates");
-        final int token = ++finishToken;
-        final int[] idx = {0};
-        final Runnable[] step = new Runnable[1];
-        step[0] = () -> {
-            if (token != finishToken) { finishing = false; return; }
-            if (!activityResumed) { // wait out backgrounding
-                ui.postDelayed(step[0], 250);
-                return;
-            }
-            if (idx[0] < cells.size()) {
-                int[] cell = cells.get(idx[0]++);
-                if (state[cell[0]][cell[1]] != Eliminations.MATE) {
-                    state[cell[0]][cell[1]] = Eliminations.MATE;
-                    catsPlaced++;
-                    attempt.matePlaced = true;
-                }
-                board.invalidate();
-                updateStatus();
-                persistGameState();
-                ui.postDelayed(step[0], 180);
-                return;
-            }
-            finishing = false;
-            recountCats();
-            if (catsPlaced == puzzle.n) win();
-            else { // unreachable if detection held; stay honest
-                updateStatus();
-                board.invalidate();
-                persistGameState();
-            }
-        };
-        ui.postDelayed(step[0], 120);
-    }
+
 
 
 
     /** Derived auto-X: empty cell eliminated by a placed Mate. */
-    public boolean isAutoX(int r, int c) {
-        return puzzle != null && state != null
-                && Eliminations.isAutoX(puzzle.region, state, r, c);
-    }
+
 
     /** Place/remove a Mate. Wrong cell costs a heart (unless zen). */
-    public void toggleCat(int r, int c) {
-        if (puzzle == null || boardDone || finishing) return;
-        // Auto-X cells are logically eliminated by a correct Mate:
-        // ignore placement attempts there instead of costing a heart
-        // for an accidental double-tap/long-press.
-        if (isAutoX(r, c)) return;
-        if (state[r][c] == Eliminations.WRONG_X) return;
-        pushUndo();
-        applyMateToggle(r, c);
-    }
+
 
     /** Mate placement/removal with the undo snapshot already
      *  pushed by the caller. */
-    void applyMateToggle(int r, int c) {
-        if (state[r][c] == Eliminations.MATE) {
-            state[r][c] = Eliminations.EMPTY;
-            catsPlaced--;
-            clearHintVisuals();
-        } else if (state[r][c] == Eliminations.WRONG_X) {
-            return; // permanent red X this attempt
-        } else {
-            if (puzzle.solutionCol[r] == c) {
-                state[r][c] = Eliminations.MATE;
-                catsPlaced++;
-                attempt.matePlaced = true; // attempt has started
-                attempt.actions++;
-                if (hintTargetR == r && hintTargetC == c)
-                    clearHintLadder(); // deduction resolved
-                else clearHintVisuals();
-                if (catsPlaced == puzzle.n) { win(); }
-            } else {
-                state[r][c] = Eliminations.WRONG_X;
-                attempt.mistakes++; attempt.strikes++; attempt.actions++;
-                clearHintVisuals(); // board changed under the ladder
-                if (!zen) {
-                    hearts--;
-                    attempt.heartsLost++;
-                    if (hearts <= 0) { lose(); }
-                    else Toast.makeText(this, "No Mate there! " + hearts
-                            + " \u2764\uFE0F left",
-                            Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, "No Mate there \u2693",
-                            Toast.LENGTH_SHORT).show();
-                }
-            }
-        }
-        updateStatus();
-        board.invalidate();
-        persistGameState();
-    }
 
-    public void toggleX(int r, int c) {
-        if (puzzle == null || boardDone || finishing) return;
-        // Tapping an auto-X is a no-op: it is derived, not manual
-        // state, so there is nothing to toggle and no action counts.
-        // (A manual X underneath an elimination can still be tapped
-        // off; the derived auto-X then simply remains visible.)
-        if (isAutoX(r, c)) return;
-        if (state[r][c] == Eliminations.EMPTY) { pushUndo(); state[r][c] = Eliminations.MANUAL_X; attempt.actions++; }
-        else if (state[r][c] == Eliminations.MANUAL_X) { pushUndo(); state[r][c] = Eliminations.EMPTY; }
-        else return;
-        hideHintBanner(); // marks changed; ladder identity kept
-        updateStatus();
-        board.invalidate();
-        persistGameState();
-    }
+
+
 
     /** One cell of a drag stroke (paint or erase, see DragStroke). */
-    public void dragApply(int r, int c, int mode) {
-        if (puzzle == null || boardDone || finishing) return;
-        if (DragStroke.apply(puzzle.region, state, r, c, mode)) {
-            hideHintBanner();
-            board.invalidate();
-        }
-    }
 
-    void win() {
-        clearHintLadder();
-        boardDone = true;
-        boardSolved = true;
-        if (!dailyMode) completed++;
-        else if (prefs.getInt("lastDailyDone", 0) != dailyDateInt) {
-            int streak = GameState.nextDailyStreak(
-                    prefs.getInt("dailyStreak", 0),
-                    prefs.getInt("lastDailyDone", 0),
-                    dailyDateInt, yesterdayInt());
-            prefs.edit().putInt("lastDailyDone", dailyDateInt)
-                    .putInt("dailyStreak", streak)
-                    .putInt("dailyBestStreak", Math.max(streak,
-                            prefs.getInt("dailyBestStreak", 0)))
-                    .apply();
-        }
-        save();
-        recordAttempt(Stats.RESULT_SOLVED);
-        persistGameState(); // solved board + daily lock survive relaunch
-        showCompletion();
-    }
+
+
 
 
 
@@ -1506,12 +898,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     // ---- stats recording ----------------------------------------------------
-    void resetAttempt() {
-        timer.clearElapsed(); // fresh attempt
-        attempt.reset();
-        attempt.zenUsed = zen; // dealt/restarted in Zen = Zen board
-        recordOutcome = null; // no record judged for this board yet
-    }
+
 
 
 
@@ -1522,39 +909,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * so New puzzle / Restart / size / difficulty changes on
      * an unstarted board record nothing.
      */
-    void recordAttempt(int result) {
-        if (puzzle == null || !attempt.shouldRecord(result, timer.elapsedMs))
-            return;
-        boolean clean = result == Stats.RESULT_SOLVED && attempt.isClean();
-        long now = System.currentTimeMillis();
-        Stats.Record r = new Stats.Record(now,
-                dailyMode ? "daily" : "endless",
-                dailyMode ? dailyDateInt : level,
-                puzzle.n, puzzle.grade(), result,
-                timer.elapsedMs, timer.parMs, attempt.heartsLost, attempt.hints,
-                attempt.drafts, attempt.strikes, boardRestarts, clean,
-                attempt.autofinished
-                        && result == Stats.RESULT_SOLVED,
-                attempt.zenUsed);
-        stats.add(r);
-        if (result == Stats.RESULT_SOLVED) {
-            // Judge the personal best once, here, and keep the
-            // outcome with the board (snapshot) so reopening the
-            // result replays the same badge instead of re-judging
-            // against the record this solve may have just set.
-            recordOutcome = personalBests.applySolve(puzzle.n,
-                    puzzle.grade(), attempt.zenUsed,
-                    timer.elapsedMs, now, clean,
-                    attempt.hints, attempt.heartsLost, boardRestarts,
-                    attempt.autofinished);
-            persistPersonalBests();
-        }
-        String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
-        prefs.edit().putString("statsLog", log).apply();
-        persistStats();
-        if (result != Stats.RESULT_ABANDONED) store.clearTimerState();
-        attempt.recorded = true;
-    }
+
 
 
 
@@ -1628,22 +983,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
 
-    void lose() {
-        hideHintBanner();
-        boardDone = true;
-        refreshFinishButton();
-        persistGameState();
-        showPausedDialog(new AlertDialog.Builder(this)
-                .setTitle("Out of hearts")
-                .setMessage("No penalty — just try the same board again, "
-                        + "or switch on Zen mode for unlimited mistakes "
-                        + "and unlimited hints.")
-                .setCancelable(false)
-                .setPositiveButton("Try again", (d, w) -> restart())
-                .setNeutralButton("Zen mode", (d, w) -> {
-                    zen = true; save(); restart();
-                }));
-    }
+
 
 
     // ---- drawn chrome: icons, hearts, bubbles, logo ------------------------
