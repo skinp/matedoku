@@ -3,6 +3,40 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.13 (versionCode 14) — 2026-12-11
+
+Draft-limit release. Grades, par times, and daily seeding unchanged; the
+Daily board stays a fixed 7×7 every day — no weekly size/difficulty ramp
+(see `docs/SPEC.md` §§2, 10).
+
+- **Concurrent draft ghost cap by board size.** Ghost Mates are now capped
+  by how many may be on the board *at once*: 5×5 → 1, 6×6 → 2, 7×7 → 2,
+  8×8 → 3, 9×9 → 3 (new pure-logic `DraftLimit.java`). There is no
+  per-game placement budget and no mode selector: removing or clearing a
+  ghost frees its slot immediately. A tap that would exceed the cap places
+  nothing and costs nothing (no heart, no action, no undo entry) — it just
+  gives feedback (toast + shake) showing count/limit. Boards restored or
+  undone from before 1.13 with more ghosts than the cap are trimmed to the
+  first limit-many ghosts (row-major).
+- **Count/limit badge + chip.** The Draft button always carries a
+  `count/limit` badge (e.g. `2/3`, red at the cap) and the info-bar chip
+  reads `DRAFT 2/3` while Draft is on, so the allowance is visible before
+  tapping. Accessibility labels announce the count and limit.
+- **Draft button reclick rule.** Tapping Draft while off enters Draft;
+  tapping it again with ghosts showing clears them all (undoable) and
+  *stays* in Draft; tapping again with no ghosts exits. Long-pressing
+  Draft also clears ghosts in place.
+- **Settings Draft section.** Settings gains a dedicated DRAFT section:
+  Allow Draft, the ghost-limit table with this board's live count/limit,
+  and Double-tap exits Draft (default on).
+- **Snapshot codec v2.** Saved-game snapshots move to wire format v2,
+  adding the double-tap-exits-draft setting. v1 saves (pre-1.13) still
+  decode, with double-tap-exits-draft defaulting on and over-cap legacy
+  ghosts trimmed on restore. The ghost cap itself is derived from board
+  size, so no draft count is persisted beyond the ghosts in the grid.
+- Harness coverage for the cap table, concurrent slot freeing, the
+  reclick rule, legacy-ghost trimming, and v1-save migration.
+
 ## 1.12 (versionCode 13) — 2026-12-11
 
 UI redesign release; gameplay rules, grades, par times, daily seeding, and

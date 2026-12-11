@@ -40,7 +40,9 @@ import java.util.concurrent.Executors;
 /**
  * Matedoku — offline logic puzzle. Place one Mate per row, column and
  * colour region; no two Mates touch. Catppuccin Frappé theme,
- * board-first UI (v1.12 game-menu redesign; no gameplay change). No internet permission, no account.
+ * board-first UI (v1.12 game-menu redesign). Draft ghosts are
+ * capped concurrently by board size (v1.13, see DraftLimit).
+ * No internet permission, no account.
  */
 public class MainActivity extends Activity {
 
@@ -89,6 +91,8 @@ public class MainActivity extends Activity {
     int diffPref;    // 0 Any, 1 Easy, 2 Medium, 3 Hard, 4 Expert, 5 Master
     boolean draftEnabled;  // Settings switch: Draft mode available at all
     boolean doubleTapDraftExit = true; // Settings, default ON (v1.12)
+    // Draft ghosts are capped concurrently by board size (v1.13,
+    // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
     boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
     boolean draftMode;     // in-board toggle: taps place ghost Mates
@@ -365,7 +369,7 @@ public class MainActivity extends Activity {
         // DRAFT chip (v1.12): unmissable Draft signalling in the
         // info bar, shown only while Draft mode is active.
         draftChip = new TextView(this);
-        draftChip.setText("DRAFT");
+        draftChip.setText("DRAFT 0/2");
         draftChip.setTextSize(11);
         draftChip.setTypeface(Typeface.DEFAULT_BOLD);
         draftChip.setTextColor(CRUST);
@@ -499,19 +503,10 @@ public class MainActivity extends Activity {
         });
         bottom.addView(hintButton);
         draftButton = bottomButton(IconView.DRAFT, "Draft",
-                "Draft mode: ghost Mates, free and unchecked", v -> {
-            if (boardDone) return; // solved/lost board is final
-            draftMode = !draftMode;
-            resetDraftTapSequence();
-            updateDraftUi();
-            if (board != null) board.announceForAccessibility(draftMode
-                    ? "Draft mode on" : "Draft mode off");
-            persistGameState();
-            Toast.makeText(this, draftMode
-                    ? "Draft: tap cells to place ghost Mates"
-                    : "Draft off — ghosts stay until cleared",
-                    Toast.LENGTH_SHORT).show();
-        });
+                "Draft mode: ghost Mates, free and unchecked, capped by board size",
+                v -> onDraftButton());
+        // Long-press clears ghosts in place (stays in/out of Draft),
+        // same clear as a reclick while Draft is on.
         draftButton.setOnLongClickListener(v -> {
             clearDrafts(true);
             return true;
@@ -778,6 +773,17 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(16), dp(4), dp(16), dp(4));
         parent.addView(row, lp);
+    }
+
+    /** Bold sub-label inside a Settings section (e.g. DRAFT). */
+    private void subLabel(LinearLayout parent, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(INK);
+        t.setPadding(dp(20), dp(10), dp(20), dp(2));
+        parent.addView(t);
     }
 
     /** One short helper line under a selector (no paragraphs). */
@@ -1117,10 +1123,17 @@ public class MainActivity extends Activity {
         infoRow(col, IconView.DRAFT, "Draft \u2014 ghost Mates",
                 "Lavender frame + DRAFT chip mean Draft is on. Ghosts "
                 + "are free, never checked, never count toward "
-                + "winning. Double-tap a ghost to commit it as a real "
-                + "Mate and leave Draft (Settings toggle, default on); "
-                + "double-tap elsewhere just leaves Draft. "
-                + "Long-press Draft to clear ghosts.");
+                + "winning, but capped at once by board size: "
+                + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
+                + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. The Draft "
+                + "button badge and chip show count/limit (this board: "
+                + draftCountLabel() + "). Removing or clearing a ghost "
+                + "frees its slot. Tap Draft again with ghosts showing "
+                + "to clear them and stay in Draft; tap again with none "
+                + "to exit. Long-press Draft also clears. Double-tap a "
+                + "ghost to commit it as a real Mate and leave Draft "
+                + "(Settings toggle, default on); double-tap elsewhere "
+                + "just leaves Draft.");
         infoRow(col, IconView.UNDO, "Undo",
                 "Steps back one move, hearts included.");
 
@@ -1205,7 +1218,8 @@ public class MainActivity extends Activity {
             helperText(col, "Soft par just notes it \u00B7 Hard limit "
                     + "restarts \u00B7 Strike costs a heart.");
 
-            col.addView(sectionLabel("DRAFT MODE"));
+            col.addView(sectionLabel("DRAFT"));
+            subLabel(col, "Allow Draft");
             choiceRow(col, new String[]{"Off", "On"}, draftEnabled ? 1 : 0,
                     pos -> {
                         draftEnabled = pos == 1;
@@ -1215,19 +1229,31 @@ public class MainActivity extends Activity {
                             clearDrafts(false);
                         }
                         updateDraftUi();
+                        persistGameState();
                         fill[0].run();
                     });
-            helperText(col, "Allow ghost-Mate drafting on the board.");
-            col.addView(sectionLabel("DOUBLE-TAP EXITS DRAFT"));
+            // Explanatory limit line: the full size table plus
+            // this board's live count/limit. No mode selector —
+            // the cap is concurrent only (see DraftLimit).
+            helperText(col, "Ghost limit at once by board size: "
+                    + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
+                    + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. "
+                    + "This board: " + draftCountLabel() + " ghosts. "
+                    + "Removing or clearing a ghost frees its slot.");
+            subLabel(col, "Double-tap exits Draft");
             choiceRow(col, new String[]{"Off", "On"},
                     doubleTapDraftExit ? 1 : 0, pos -> {
                         doubleTapDraftExit = pos == 1;
                         save();
+                        persistGameState();
                         fill[0].run();
                     });
             helperText(col, "In Draft, double-tap a ghost to commit "
                     + "it as a real Mate and leave Draft. Double-tap "
-                    + "elsewhere just leaves Draft.");
+                    + "elsewhere just leaves Draft. Tap Draft again "
+                    + "with ghosts showing to clear them and stay in "
+                    + "Draft; tap again with none to exit. Long-press "
+                    + "Draft also clears.");
 
             col.addView(sectionLabel("STATS"));
             actionRow(col, IconView.TRASH, "Reset stats\u2026",
@@ -1417,6 +1443,7 @@ public class MainActivity extends Activity {
         g.zen = zen;
         g.timerMode = timerMode;
         g.draftEnabled = draftEnabled;
+        g.doubleTapDraftExit = doubleTapDraftExit;
         g.elapsedMs = timer.elapsedMs;
         g.remainingMs = timer.remainingMs;
         g.overtime = timer.overtime;
@@ -1440,9 +1467,13 @@ public class MainActivity extends Activity {
     /** Apply a snapshot onto a freshly regenerated identical puzzle. */
     private void applySnapshot(GameState g) {
         state = g.state;
+        // v1.13 cap: a legacy board may carry more ghosts than its
+        // size allows; keep the first limit-many. A finished
+        // (locked daily) board is final and left exactly as saved.
+        if (!g.boardDone) DraftLimit.trimExcess(state);
         hearts = g.hearts;
         hintR = g.hintR; hintC = g.hintC;
-        // Settings (zen/timerMode/draftEnabled) are global prefs and
+        // Settings (zen/timerMode/draft) are global prefs and
         // win over the snapshot copy; only per-board toggles restore.
         draftMode = g.draftMode && draftEnabled;
         manualPaused = g.manualPaused && !g.boardDone;
@@ -1469,11 +1500,15 @@ public class MainActivity extends Activity {
     private void dealFresh(Puzzle p) {
         state = new int[p.n][p.n];
         if (!dailyMode) restoreDrafts(); // legacy endless drafts
+        DraftLimit.trimExcess(state); // v1.13 size cap on legacy ghosts
         hearts = 3;
         catsPlaced = 0;
         boardSolved = false;
         resetTimer();
         resetAttempt();
+        // Restored legacy ghosts were real draft placements; keep
+        // the stats draft count at least that honest.
+        attempt.drafts = Math.max(attempt.drafts, ghostCount());
         restoreTimerState(); // legacy per-board clock, if any
     }
 
@@ -1698,10 +1733,11 @@ public class MainActivity extends Activity {
         if (undoStack.isEmpty() || puzzle == null || boardDone) return;
         UndoStack.Entry entry = undoStack.pop();
         state = entry.state;
+        DraftLimit.trimExcess(state); // legacy snapshots obey the cap
         hearts = entry.hearts;
         recountCats();
         hintR = hintC = -1;
-        updateStatus();
+        updateStatus(); // also refreshes the draft badge/chip
         board.invalidate();
         persistGameState();
     }
@@ -1792,24 +1828,110 @@ public class MainActivity extends Activity {
     }
 
     // ---- draft mode ---------------------------------------------------------
+    /** Ghosts on the board right now. */
+    private int ghostCount() { return DraftLimit.ghostCount(state); }
+
+    /** Board size for the draft cap (daily is 7x7). */
+    private int boardSize() {
+        return puzzle != null ? puzzle.n
+                : dailyMode ? 7 : Puzzle.sizeForLevel(level);
+    }
+
+    /** Concurrent ghost cap for the current board. */
+    private int draftLimit() {
+        return DraftLimit.limitForSize(boardSize());
+    }
+
+    /** "count/limit" ghost label, e.g. "2/3". */
+    private String draftCountLabel() {
+        return DraftLimit.countLabel(boardSize(), ghostCount());
+    }
+
+    /**
+     * Draft button (v1.13 reclick rule, see DraftLimit): off -> on;
+     * on with ghosts -> clear them all automatically and STAY in
+     * Draft; on with no ghosts -> off. So exiting with ghosts
+     * present is two taps: clear, then exit. Long-press and the
+     * Clear button clear in place without toggling Draft.
+     */
+    private void onDraftButton() {
+        if (boardDone) return; // solved/lost board is final
+        resetDraftTapSequence();
+        int action = DraftLimit.reclickAction(draftMode, ghostCount());
+        if (action == DraftLimit.RECLICK_CLEAR_AND_STAY) {
+            clearDrafts(false); // undoable; frees the ghost slots
+            updateDraftUi();
+            persistGameState();
+            Toast.makeText(this, "Drafts cleared \u2014 still in Draft, "
+                    + draftCountLabel() + " ghosts"
+                    + ". Tap Draft again to exit.",
+                    Toast.LENGTH_SHORT).show();
+            if (board != null) board.announceForAccessibility(
+                    "Drafts cleared, still in Draft mode, "
+                    + draftCountLabel() + " ghosts");
+            return;
+        }
+        draftMode = action == DraftLimit.RECLICK_ENTER;
+        updateDraftUi();
+        if (board != null) board.announceForAccessibility(draftMode
+                ? "Draft mode on, " + draftCountLabel() + " ghosts"
+                : "Draft mode off");
+        persistGameState();
+        Toast.makeText(this, draftMode
+                ? "Draft: tap cells to place ghost Mates \u00B7 "
+                        + draftCountLabel() + " ghosts"
+                : "Draft off \u00B7 " + draftCountLabel() + " ghosts",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * Badge/chip allowance: Draft button always carries a
+     * count/limit badge (e.g. "2/3", red at the cap); the info-bar
+     * chip shows "DRAFT 2/3" while Draft is on. Called from
+     * updateStatus too, so any board change (Mate overwriting a
+     * ghost, undo, restore) keeps the count honest.
+     */
+    private void refreshDraftAllowance() {
+        int ghosts = ghostCount();
+        boolean atCap = ghosts >= draftLimit();
+        if (draftButton != null) {
+            draftButton.badge = draftEnabled ? draftCountLabel() : null;
+            draftButton.badgeColor = atCap ? 0xFFE78284 : 0xFFCA9EE6;
+            draftButton.setContentDescription(!draftMode
+                    ? "Draft mode off, " + draftCountLabel() + " ghosts. "
+                            + "Tap to turn Draft on: ghost Mates, free "
+                            + "and unchecked, at most " + draftLimit()
+                            + " at once on this board."
+                    : ghosts > 0
+                    ? "Draft mode on, " + draftCountLabel() + " ghosts. "
+                            + "Tap to clear all ghosts and stay in Draft. "
+                            + "Long-press also clears."
+                    : "Draft mode on, " + draftCountLabel() + " ghosts. "
+                            + "Tap to turn Draft off.");
+            draftButton.invalidate();
+        }
+        if (draftChip != null) {
+            draftChip.setText("DRAFT " + draftCountLabel());
+            draftChip.setContentDescription("Draft mode is on, "
+                    + draftCountLabel() + " ghosts, limit "
+                    + draftLimit() + " at once");
+            draftChip.setVisibility(draftMode && draftEnabled
+                    ? View.VISIBLE : View.GONE);
+        }
+        if (board != null)
+            board.setContentDescription(draftMode && draftEnabled
+                    ? "Matedoku board, Draft mode on, "
+                            + draftCountLabel() + " ghosts"
+                    : "Matedoku board");
+        refreshClearDrafts();
+    }
+
     private void updateDraftUi() {
         if (draftButton != null) {
             draftButton.setVisibility(draftEnabled ? View.VISIBLE : View.GONE);
             draftButton.active = draftMode;
-            draftButton.setContentDescription(draftMode
-                    ? "Draft mode on. Tap to turn Draft off."
-                    : "Draft mode off. Tap to turn Draft on: "
-                            + "ghost Mates, free and unchecked.");
-            draftButton.invalidate();
         }
-        if (draftChip != null)
-            draftChip.setVisibility(draftMode && draftEnabled
-                    ? View.VISIBLE : View.GONE);
-        if (board != null)
-            board.setContentDescription(draftMode && draftEnabled
-                    ? "Matedoku board, Draft mode on"
-                    : "Matedoku board");
-        refreshClearDrafts();
+        refreshDraftAllowance();
         updateStatus();
         if (board != null) board.invalidate();
     }
@@ -1828,22 +1950,58 @@ public class MainActivity extends Activity {
                 draftEnabled && hasDrafts() ? View.VISIBLE : View.GONE);
     }
 
-    /** Tap in Draft mode: place/remove a ghost Mate. Free, never
-     *  checked. Returns true if the cell changed. */
+    /**
+     * Tap in Draft mode: place/remove a ghost Mate. Free, never
+     * checked, but capped concurrently by board size (DraftLimit:
+     * 5x5:1, 6x6/7x7:2, 8x8/9x9:3). An over-limit tap places
+     * nothing and costs nothing — no heart, no action, no undo
+     * entry — just toast + shake feedback with count/limit.
+     * Removing a ghost is always allowed and frees its slot.
+     * Returns true if the cell changed.
+     */
     boolean toggleDraft(int r, int c) {
         if (puzzle == null || !draftEnabled || boardDone) return false;
         if (isAutoX(r, c)) return false; // eliminated by a placed Mate
         if (state[r][c] == Eliminations.DRAFT) {
             pushUndo(); state[r][c] = Eliminations.EMPTY;
         } else if (state[r][c] == Eliminations.EMPTY) {
+            if (!DraftLimit.canPlace(puzzle.n, ghostCount())) {
+                onDraftLimitHit();
+                return false;
+            }
             pushUndo(); state[r][c] = Eliminations.DRAFT;
             attempt.drafts++; attempt.actions++;
         } else return false; // real Mate / X marks are not draftable
         saveDrafts();
-        refreshClearDrafts();
+        refreshDraftAllowance();
         board.invalidate();
         persistGameState();
         return true;
+    }
+
+    /** Over-limit feedback: toast + Draft button/chip shake. */
+    private void onDraftLimitHit() {
+        String msg = "Draft limit " + draftCountLabel()
+                + " \u2014 remove or clear a ghost first";
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        if (board != null) board.announceForAccessibility(msg);
+        shake(draftButton);
+        shake(draftChip);
+        refreshDraftAllowance();
+    }
+
+    private void shake(View v) {
+        if (v == null || v.getVisibility() != View.VISIBLE) return;
+        v.animate().cancel();
+        v.setTranslationX(0f);
+        v.animate().translationX(dp(5)).setDuration(45)
+                .withEndAction(() -> v.animate().translationX(dp(-5))
+                        .setDuration(70)
+                        .withEndAction(() -> v.animate()
+                                .translationX(0f).setDuration(55)
+                                .start())
+                        .start())
+                .start();
     }
 
     // Double-tap-exits-Draft sequence state (v1.12). The first tap
@@ -1930,10 +2088,13 @@ public class MainActivity extends Activity {
                     if (state[r][c] == Eliminations.DRAFT) state[r][c] = Eliminations.EMPTY;
         }
         saveDraftsCleared();
-        refreshClearDrafts();
+        refreshDraftAllowance();
         if (board != null) board.invalidate();
         persistGameState();
-        if (toast) Toast.makeText(this, any ? "Drafts cleared" : "No drafts to clear",
+        if (toast) Toast.makeText(this, any
+                ? "Drafts cleared \u00B7 " + draftCountLabel() + " ghosts"
+                : "No drafts to clear \u00B7 " + draftCountLabel()
+                        + " ghosts",
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -1964,7 +2125,9 @@ public class MainActivity extends Activity {
                 String[] rc = parts[i].split(",");
                 int r = Integer.parseInt(rc[0]), c = Integer.parseInt(rc[1]);
                 if (r >= 0 && r < puzzle.n && c >= 0 && c < puzzle.n
-                        && state[r][c] == Eliminations.EMPTY) state[r][c] = Eliminations.DRAFT;
+                        && state[r][c] == Eliminations.EMPTY
+                        && DraftLimit.canPlace(puzzle.n, ghostCount()))
+                    state[r][c] = Eliminations.DRAFT;
             }
         } catch (Exception ignored) { }
     }
@@ -2042,7 +2205,7 @@ public class MainActivity extends Activity {
             undoButton.dimmed = undoStack.isEmpty();
             undoButton.invalidate();
         }
-        refreshClearDrafts();
+        refreshDraftAllowance();
     }
 
     /** Grade colours, gentle -> alarming: green/teal/yellow/peach/red. */
@@ -3144,7 +3307,8 @@ public class MainActivity extends Activity {
         boolean active;    // draft on: highlighted pill behind icon
         boolean dimmed;    // undo with empty stack
         int tint;          // 0 = default ink (status/history icons)
-        String badge;      // hint: hearts remaining
+        String badge;      // hint: hearts left; draft: "count/limit"
+        int badgeColor = 0xFFE78284; // hint red; draft mauve/red-at-cap
         String modeText;   // game pill: Daily / Endless
         IconView(android.content.Context ctx, int type, String label) {
             super(ctx);
@@ -3547,13 +3711,21 @@ public class MainActivity extends Activity {
                 }
             }
             if (badge != null) {
-                float bx = cx + sdp(14), by = cy - sdp(13);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xFFE78284);
-                canvas.drawCircle(bx, by, sdp(8), paint);
-                paint.setColor(CRUST);
+                // Pill sized to the text: "3" (hint) stays a circle,
+                // "2/3" (draft count/limit) gets room to read.
                 paint.setTextSize(sdp(11));
                 paint.setTypeface(Typeface.DEFAULT_BOLD);
+                float tw = paint.measureText(badge);
+                float bw = Math.max(sdp(16), tw + sdp(9));
+                float bx = cx + sdp(14), by = cy - sdp(13);
+                // Keep a wide "2/3" pill inside narrow buttons.
+                bx = Math.max(bw / 2f + 2,
+                        Math.min(bx, w - bw / 2f - 2));
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(badgeColor);
+                canvas.drawRoundRect(new RectF(bx - bw / 2f, by - sdp(8),
+                        bx + bw / 2f, by + sdp(8)), sdp(8), sdp(8), paint);
+                paint.setColor(CRUST);
                 paint.setTextAlign(Paint.Align.CENTER);
                 canvas.drawText(badge, bx, by + sdp(4), paint);
                 paint.setTypeface(Typeface.DEFAULT);

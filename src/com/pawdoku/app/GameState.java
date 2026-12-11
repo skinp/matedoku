@@ -17,16 +17,22 @@ import java.util.List;
  * Persisted: mode, level, diffPref, daily date, size, grade, cell
  * state (manual X / Mates / red wrong X / drafts), hearts, active
  * hint target, draft-mode toggle, manual pause, done/solved flags
- * (daily lock), board restarts, zen/timer-mode/draft settings,
- * timer elapsed/remaining/overtime/par, attempt counters +
- * recorded flag, and the full undo stack.
+ * (daily lock), board restarts, zen/timer-mode/draft settings
+ * (allow-draft, double-tap-exits-draft), timer
+ * elapsed/remaining/overtime/par, attempt counters + recorded
+ * flag, and the full undo stack. The draft ghost cap itself is
+ * derived from board size (see DraftLimit), so no draft count
+ * needs persisting beyond the ghosts in the cell grid.
  * Not persisted (derived or transient, see CODE-REVIEW notes):
  * catsPlaced (recounted), timer engaged/last-tick (re-based on
  * resume), dialog depth, generating flag, gesture state, view state.
  *
- * Wire format v1, pipe-separated; cell grids are row-major digit
+ * Wire format v2, pipe-separated; cell grids are row-major digit
  * strings ('0'..'4', Eliminations constants). Corrupt input
  * decodes to null (caller deals a fresh board), never partial.
+ * v1 saves (pre-v1.13) still decode: double-tap-exits-draft
+ * defaults to on. Legacy boards carrying more ghosts than the
+ * v1.13 size cap are trimmed by the caller on restore.
  */
 public final class GameState {
     public boolean dailyMode;
@@ -36,6 +42,7 @@ public final class GameState {
     public boolean draftMode, manualPaused, boardDone, boardSolved;
     public int boardRestarts;
     public boolean zen, draftEnabled;
+    public boolean doubleTapDraftExit = true;
     public int timerMode;
     public long elapsedMs, remainingMs, parMs;
     public boolean overtime;
@@ -93,7 +100,7 @@ public final class GameState {
 
     public String encode() {
         StringBuilder sb = new StringBuilder();
-        sb.append(1)
+        sb.append(2)
           .append('|').append(dailyMode ? 1 : 0)
           .append('|').append(level)
           .append('|').append(diffPref)
@@ -120,6 +127,7 @@ public final class GameState {
           .append(',').append(attempt.strikes).append(',')
           .append(attempt.mistakes).append(',').append(attempt.actions)
           .append(',').append(attempt.recorded ? 1 : 0)
+          .append('|').append(doubleTapDraftExit ? 1 : 0)
           .append('|').append(encodeGrid(state))
           .append('|').append(undoEntries.size());
         for (UndoStack.Entry e : undoEntries)
@@ -132,7 +140,11 @@ public final class GameState {
         if (s == null || s.isEmpty()) return null;
         try {
             String[] f = s.split("\\|", -1);
-            if (f.length < 25 || !"1".equals(f[0])) return null;
+            boolean v1 = "1".equals(f[0]);
+            if (f.length < 25 || (!v1 && !"2".equals(f[0]))) return null;
+            // v2 inserts doubleTapDraftExit at 23, shifting the
+            // grid/undo fields one place later than v1.
+            int gridField = v1 ? 23 : 24;
             GameState g = new GameState();
             g.dailyMode = parseBool(f[1]);
             g.level = Integer.parseInt(f[2]);
@@ -166,13 +178,15 @@ public final class GameState {
             g.attempt.recorded = parseBool(a[6]);
             if (g.n < 5 || g.n > 9 || g.hearts < 0 || g.hearts > 3
                     || g.diffPref < 0 || g.diffPref > 5) return null;
-            g.state = decodeGrid(f[23], g.n);
+            if (!v1) g.doubleTapDraftExit = parseBool(f[23]);
+            g.state = decodeGrid(f[gridField], g.n);
             if (g.state == null) return null;
-            int undoCount = Integer.parseInt(f[24]);
+            if (v1) g.doubleTapDraftExit = true; // migration default
+            int undoCount = Integer.parseInt(f[gridField + 1]);
             if (undoCount < 0 || undoCount > UndoStack.CAP
-                    || f.length != 25 + undoCount) return null;
+                    || f.length != gridField + 2 + undoCount) return null;
             for (int i = 0; i < undoCount; i++) {
-                String[] e = f[25 + i].split(":", -1);
+                String[] e = f[gridField + 2 + i].split(":", -1);
                 if (e.length != 2) return null;
                 int[][] grid = decodeGrid(e[1], g.n);
                 if (grid == null) return null;

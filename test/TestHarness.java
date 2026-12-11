@@ -8,6 +8,7 @@ import com.pawdoku.app.UndoStack;
 import com.pawdoku.app.AttemptTracker;
 import com.pawdoku.app.GameState;
 import com.pawdoku.app.DragStroke;
+import com.pawdoku.app.DraftLimit;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -1029,6 +1030,88 @@ public class TestHarness {
                 failures++;
             }
             System.out.println("double-tap draft-exit tests done");
+            // v1.13 draft limit: concurrent cap by board size only
+            // (5x5:1, 6x6:2, 7x7:2, 8x8:3, 9x9:3), no selector.
+            int[] expectLimit = {0, 0, 0, 0, 0, 1, 2, 2, 3, 3};
+            for (int n = 5; n <= 9; n++) {
+                int lim = expectLimit[n];
+                if (DraftLimit.limitForSize(n) != lim
+                        || !DraftLimit.canPlace(n, 0)
+                        || !DraftLimit.canPlace(n, lim - 1)
+                        || DraftLimit.canPlace(n, lim)
+                        || DraftLimit.canPlace(n, lim + 2)
+                        || DraftLimit.remaining(n, 0) != lim
+                        || DraftLimit.remaining(n, lim) != 0
+                        || DraftLimit.remaining(n, lim + 5) != 0
+                        || !(lim + "/" + lim).equals(
+                                DraftLimit.countLabel(n, lim))) {
+                    System.out.println("FAIL draft limit table n=" + n);
+                    failures++;
+                }
+            }
+            if (!"2/3".equals(DraftLimit.countLabel(9, 2))
+                    || !"0/1".equals(DraftLimit.countLabel(5, 0))
+                    || !"1/2".equals(DraftLimit.countLabel(7, 1))) {
+                System.out.println("FAIL draft count label"); failures++;
+            }
+            // Concurrent semantics: fill to cap, next blocked;
+            // removing/clearing frees slots immediately (no budget).
+            {
+                int[][] b = new int[7][7]; // cap 2
+                b[0][0] = Eliminations.DRAFT;
+                if (!DraftLimit.canPlace(7, DraftLimit.ghostCount(b))) {
+                    System.out.println("FAIL draft under cap"); failures++;
+                }
+                b[1][1] = Eliminations.DRAFT;
+                if (DraftLimit.ghostCount(b) != 2
+                        || DraftLimit.canPlace(7, DraftLimit.ghostCount(b))) {
+                    System.out.println("FAIL draft at cap blocks");
+                    failures++;
+                }
+                b[0][0] = Eliminations.EMPTY; // removal frees a slot
+                if (!DraftLimit.canPlace(7, DraftLimit.ghostCount(b))) {
+                    System.out.println("FAIL draft removal frees slot");
+                    failures++;
+                }
+                b[1][1] = Eliminations.EMPTY; // clear frees all
+                if (DraftLimit.remaining(7, DraftLimit.ghostCount(b)) != 2) {
+                    System.out.println("FAIL draft clear frees slots");
+                    failures++;
+                }
+            }
+            // Reclick rule: off -> enter; on+ghosts -> clear & stay;
+            // on+none -> exit.
+            if (DraftLimit.reclickAction(false, 0) != DraftLimit.RECLICK_ENTER
+                    || DraftLimit.reclickAction(false, 2) != DraftLimit.RECLICK_ENTER
+                    || DraftLimit.reclickAction(true, 1) != DraftLimit.RECLICK_CLEAR_AND_STAY
+                    || DraftLimit.reclickAction(true, 3) != DraftLimit.RECLICK_CLEAR_AND_STAY
+                    || DraftLimit.reclickAction(true, 0) != DraftLimit.RECLICK_EXIT) {
+                System.out.println("FAIL draft reclick rule"); failures++;
+            }
+            // Legacy over-cap boards trim to first limit-many ghosts.
+            {
+                int[][] legacy = new int[5][5]; // cap 1
+                legacy[0][1] = legacy[2][2] = legacy[4][4]
+                        = Eliminations.DRAFT;
+                legacy[1][1] = Eliminations.MANUAL_X;
+                int removed = DraftLimit.trimExcess(legacy);
+                if (removed != 2 || DraftLimit.ghostCount(legacy) != 1
+                        || legacy[0][1] != Eliminations.DRAFT
+                        || legacy[2][2] != Eliminations.EMPTY
+                        || legacy[1][1] != Eliminations.MANUAL_X
+                        || DraftLimit.trimExcess(legacy) != 0
+                        || DraftLimit.trimExcess(null) != 0) {
+                    System.out.println("FAIL draft trim excess");
+                    failures++;
+                }
+                int[][] big = new int[9][9]; // cap 3
+                for (int i = 0; i < 6; i++) big[i][i] = Eliminations.DRAFT;
+                if (DraftLimit.trimExcess(big) != 3
+                        || DraftLimit.ghostCount(big) != 3) {
+                    System.out.println("FAIL draft trim 9x9"); failures++;
+                }
+            }
+            System.out.println("draft limit tests done");
             System.out.println("drag erase tests done (pre-fix paintX "
                     + "validated: empty-only, drag-remove was broken)");
         }
@@ -1074,6 +1157,7 @@ public class TestHarness {
             g.draftMode = true; g.manualPaused = true;
             g.boardDone = false; g.boardSolved = false; g.boardRestarts = 1;
             g.zen = false; g.timerMode = 2; g.draftEnabled = true;
+            g.doubleTapDraftExit = false;
             g.elapsedMs = 123_456; g.parMs = 270_000;
             g.remainingMs = g.parMs - g.elapsedMs; g.overtime = false;
             g.attempt.heartsLost = 1; g.attempt.hints = 1;
@@ -1103,6 +1187,7 @@ public class TestHarness {
                     || back.hintC != board.solutionCol[1]
                     || !back.draftMode || !back.manualPaused
                     || back.timerMode != 2 || !back.draftEnabled
+                    || back.doubleTapDraftExit
                     || back.boardRestarts != 1
                     || back.attempt.heartsLost != 1 || back.attempt.hints != 1
                     || back.attempt.drafts != 1 || back.attempt.strikes != 1
@@ -1134,6 +1219,22 @@ public class TestHarness {
                     || GameState.decode(saved.substring(0, saved.length() / 2)) != null
                     || GameState.decode(saved.replaceFirst("7", "99")) != null) {
                 System.out.println("FAIL corrupt game state"); failures++;
+            }
+            // Legacy v1 save (pre-v1.13 wire format) still decodes:
+            // double-tap-exits-draft defaults on, ghosts intact
+            // (caller trims over-cap legacy ghosts on restore).
+            String legacyV1 = "1|0|41|0|0|7|3|2|-1|-1|1|0|0|0|0|0|0|1"
+                    + "|60000|210000|0|270000|0,0,4,0,0,4,0"
+                    + "|0000000000000000400000000000004000000000000000000"
+                    + "|0";
+            GameState legacy = GameState.decode(legacyV1);
+            if (legacy == null || !legacy.doubleTapDraftExit
+                    || !legacy.draftMode || !legacy.draftEnabled
+                    || legacy.attempt.drafts != 4
+                    || DraftLimit.ghostCount(legacy.state) != 2
+                    || DraftLimit.trimExcess(legacy.state) != 0) {
+                System.out.println("FAIL legacy v1 game state migration");
+                failures++;
             }
             System.out.println("full save/restore tests done");
         }

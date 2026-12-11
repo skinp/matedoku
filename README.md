@@ -13,7 +13,8 @@ streaks, and stats never leave your phone.
 ## Features
 
 - **Daily board** — one 7×7 board per day, the same for everyone, seeded
-  deterministically from the date. Once solved it locks for the day: view
+  deterministically from the date. The Daily is fixed at 7×7 every day —
+  no weekly size/difficulty ramp. Once solved it locks for the day: view
   your result and share it, no replay.
 - **Endless mode** — 5×5 to 9×9 boards generated on demand, with an
   optional difficulty preference.
@@ -23,8 +24,12 @@ streaks, and stats never leave your phone.
   and you retry the same board with hearts refilled; there is no fail-lock.
 - **Zen mode** — no strike pressure, no timer pressure.
 - **Draft mode** — sketch ghost placements with faint preview eliminations
-  before committing; a DRAFT chip + dashed frame mark the mode, and a
-  double-tap exits it (Settings toggle, default on).
+  before committing, capped by board size (5×5: 1 ghost at once, 6×6/7×7:
+  2, 8×8/9×9: 3; removing or clearing a ghost frees its slot). The Draft
+  button badge and DRAFT chip show the live count/limit, tapping Draft
+  again with ghosts showing clears them and stays in Draft (tap again
+  with none to exit), and a double-tap exits it (Settings toggle, default
+  on).
 - **Auto-X** — cells eliminated by a placed Mate are marked automatically;
   manual X marks can be painted and erased by dragging.
 - **Full-state restore** — Daily and Endless each keep their own saved
@@ -149,7 +154,8 @@ the APK signature and prints its badging and (empty) permission list.
 Runs the JVM test harness (`test/TestHarness.java`) against the pure-Java
 game logic — generation uniqueness and region contiguity, grading
 invariants, par table, daily determinism, hearts/hints, drag paint/erase,
-undo, timer, stats, daily lock/streak rules, and full-state save/restore.
+undo, timer, stats, daily lock/streak rules, draft ghost limits and
+reclick rule, and full-state save/restore (including legacy-save migration).
 No Android SDK needed, just JDK 21. The full run takes a few minutes
 (generation/grading sweeps).
 
@@ -184,6 +190,7 @@ src/com/pawdoku/app/         app source (plain Java)
   AttemptTracker.java        attempt counters, clean-solve rules
   UndoStack.java             undo snapshots
   DragStroke.java            drag paint/erase strokes
+  DraftLimit.java            concurrent draft ghost cap + reclick rule
   UiSpec.java                responsive layout math
 res/                         launcher icons + Mate piece artwork
 test/TestHarness.java        JVM tests for the pure-Java logic

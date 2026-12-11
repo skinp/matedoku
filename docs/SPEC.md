@@ -1,11 +1,11 @@
 # Matedoku — Shared Specification
 
-**Status:** Draft 0.3 — target spec for Android + web parity (2026-12-11, updated for Android v1.12)
+**Status:** Draft 0.4 — target spec for Android + web parity (2026-12-11, updated for Android v1.13)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
 **Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
 notably `Puzzle.java`, `GameTimer.java`, `Eliminations.java`, `Stats.java`,
-`GameState.java`, `UiSpec.java`) where this document says "Android reference". The web app is
+`GameState.java`, `DraftLimit.java`, `UiSpec.java`) where this document says "Android reference". The web app is
 reviewed separately; known web divergences are listed in §12 as convergence
 TODOs, not as spec.
 
@@ -31,7 +31,8 @@ Matedoku is a Pawdoku/Meowdoku-style placement puzzle. The placed piece is a
 - Every generated board has a **unique solution**. A board with zero or
   multiple solutions must never be presented.
 - Board sizes: **5×5 through 9×9** in endless play; the **daily board is
-  always 7×7** (§10).
+  always 7×7** (§10) — fixed every day of the week, with **no weekly
+  size or difficulty ramp** (owner decision, 2026-12-11; §§2, 10).
 
 A board is won when all N Mates are placed on the solution cells. Correctly
 placed Mates count toward the win; draft ghosts never do (§6).
@@ -40,7 +41,11 @@ placed Mates count toward the win; draft ghosts never do (§6).
 
 - **Daily:** one 7×7 board per local calendar date, deterministically seeded
   (§10) so every player on every platform gets the same board for the same
-  local date. **Once solved, the daily locks for the rest of that local
+  local date. The Daily is **fixed at 7×7 every day**: there is no weekly
+  ramp (no larger/harder boards later in the week) and no day-of-week
+  size or grade targeting — the board's grade is whatever the seeded
+  7×7 generates as. This is a deliberate owner decision (2026-12-11),
+  not an omission; adding a ramp would be a breaking spec change (§14). **Once solved, the daily locks for the rest of that local
   day**: the final board is shown locked (taps, hint, draft, and undo are
   blocked), the completion/result sheet can be reopened (e.g. via the game
   menu's "View result"), and sharing the result stays available — but
@@ -148,22 +153,45 @@ Draft mode lets the player sketch hypothetical placements before committing.
 
 - Draft placements are **ghosts**: visually distinct from real Mates
   (translucent/ghosted rendering).
-- **Multiple draft ghosts may exist simultaneously**, including mutually
-  conflicting ones — drafts are a thinking tool, not a partial solution.
+- **Concurrent ghost cap by board size** (Android reference:
+  `DraftLimit.java`): at most **1 ghost on 5×5, 2 on 6×6, 2 on 7×7,
+  3 on 8×8, 3 on 9×9** may be on the board **at once**. Ghosts within the
+  cap may still mutually conflict — drafts are a thinking tool, not a
+  partial solution — but the whole board must never be ghostable. The
+  cap is **concurrent only**: there is no per-game placement budget and
+  no cap/mode selector in Settings. Removing a ghost, clearing all
+  ghosts, or undoing a ghost placement frees its slot immediately.
+- A tap that would exceed the cap **places nothing and costs nothing**
+  (no heart, no recorded action, no undo entry); the app gives feedback
+  showing the live **count/limit** (e.g. `2/3`) — Android: toast plus a
+  shake of the Draft button/chip. A board must never carry more ghosts
+  than its size cap; a restored/undone legacy board (pre-cap) over the
+  cap is trimmed to the first limit-many ghosts in row-major order.
 - Each draft ghost shows **faint preview eliminations**: the cells it would
   eliminate (row/column/region/touching, §7) are previewed in a style that is
   **fainter and/or dashed**, clearly distinct from real auto-X marks.
-- A **clear-drafts** action removes all ghosts (and their previews) at once.
+- A **clear-drafts** action removes all ghosts (and their previews) at once
+  and frees every slot. **Draft button reclick rule:** tapping Draft while
+  off enters Draft; tapping it again **with ghosts showing clears them
+  all (undoable) and stays in Draft**; tapping it again **with no ghosts
+  exits Draft**. Long-pressing Draft also clears ghosts in place without
+  toggling the mode.
 - Drafts **never cost hearts**, are **never checked against the solution**,
   and **never count toward the win**, the placed-Mate progress bubbles, or
   auto-X derivation.
 - Draft mode is controlled by a **Settings toggle (enable/disable), default
-  on**. When disabled, the Draft control is unavailable/hidden and no new
-  ghosts can be placed.
+  on**, in a dedicated **Settings Draft section** that also shows the
+  ghost-limit table with the current board's live count/limit and the
+  double-tap toggle below. When disabled, the Draft control is
+  unavailable/hidden and no new ghosts can be placed.
 - **Draft signalling must be unmissable:** while Draft is active the board
   carries a lavender dashed frame and a **DRAFT chip** in the info bar, in
   addition to ghost rendering, so a draft tap can never be mistaken for a
-  real placement.
+  real placement. The allowance is always visible: the **Draft button
+  carries a `count/limit` badge** (e.g. `2/3`, turning red at the cap)
+  whether Draft is on or off, and the info-bar chip reads **`DRAFT
+  count/limit`** while Draft is on. Screen-reader labels announce the
+  count and limit.
 - **Double-tap exits Draft**, controlled by a separate Settings toggle
   ("Double-tap exits Draft"), **default on**. Double-tapping a ghost cell
   commits that ghost under the normal placement rules and exits Draft;
@@ -255,6 +283,12 @@ For reference, the daily board (7×7) pars are 3:00 / 3:45 / 4:30 / **5:30**
 non-conformant (§12).
 
 ## 10. Daily board seeding
+
+The Daily board is **fixed at 7×7 for every date** — no weekly ramp, no
+weekday-dependent size, and no weekday grade targeting (owner decision,
+2026-12-11; §2). The `generate(7, …)` below is therefore unconditional:
+the size must not become a function of the day of week without a breaking
+spec change (§14).
 
 The daily board must be **bit-identical** on Android and web for the same
 local date. The Android reference algorithm is the spec:
@@ -406,6 +440,14 @@ is spec):
   (recounted from the grid), timer engagement timestamps (re-based on
   resume so background time never counts, §5), dialog state, generation
   state, and view/gesture state.
+- Snapshot wire format is **versioned** (Android reference:
+  `GameState.encode/decode`). **v2** (Android v1.13) adds the
+  double-tap-exits-draft setting; **v1 saves still decode**, with that
+  setting defaulting on, and over-cap legacy ghosts are trimmed on
+  restore (§6). The draft ghost cap is derived from board size, so no
+  draft count is persisted beyond the ghosts in the cell grid. A future
+  format bump must keep decoding the previous version or record the
+  migration here.
 - Snapshots are written on every mutation and on pause/backgrounding. A
   **corrupt snapshot falls back to a fresh board** — never a partial
   restore, never a crash. **Global settings win** over snapshot copies on
@@ -481,7 +523,11 @@ marketing copy live in sheets/menus, not on the main screen.
   tablets/desktop don't balloon it; desktop browser may expand only on
   clearly non-mobile viewports).
 - **Bottom action row:** **Undo / Hint / Draft** only, near the bottom,
-  finger-sized targets (≥48dp-equivalent).
+  finger-sized targets (≥48dp-equivalent). The Draft button carries the
+  `count/limit` ghost badge and the info-bar DRAFT chip shows
+  `DRAFT count/limit` while Draft is on (§6); Settings has a dedicated
+  Draft section (allow toggle, limit table + live count, double-tap
+  toggle).
 - **Responsive/fluid:** layout adapts across aspect ratios (~2:1 to ~3:1
   phones, tablets/foldables, landscape, desktop) with safe-area insets;
   landscape may move chrome to a side rail. The Android reference formulas
@@ -543,6 +589,16 @@ marketing copy live in sheets/menus, not on the main screen.
 
 ### Changelog
 
+- **Draft 0.4 (2026-12-11):** Encodes the Android v1.13 semantics:
+  concurrent draft ghost cap by board size (5×5:1, 6×6:2, 7×7:2, 8×8:3,
+  9×9:3), no placement budget or selector, over-limit tap is a free no-op
+  with count/limit feedback, legacy over-cap ghosts trimmed on
+  restore/undo (§6); Draft button `count/limit` badge + `DRAFT
+  count/limit` chip (§§6, 13); Draft reclick rule — clear-and-stay with
+  ghosts, exit with none — plus long-press clear (§6); Settings Draft
+  section (§§6, 13); snapshot codec v2 with v1 migration (§11.1). Records
+  the owner decision that the Daily is **fixed 7×7 with no weekly ramp**
+  (§§1, 2, 10). No change to grades, par, or daily seeding.
 - **Draft 0.3 (2026-12-11):** Encodes the Android v1.12 semantics: game
   menu hides Restart + size/difficulty in Daily with a solved-daily locked
   card, Endless icon action cards, Frappé sheets, single-line equal-height

@@ -71,8 +71,8 @@ it never falls back to debug signing.
 3. Tag and push — the tag must match `versionName` exactly:
 
    ```sh
-   git tag v1.12
-   git push origin main v1.12
+   git tag v1.13
+   git push origin main v1.13
    ```
 
 4. The Release workflow runs the tests, builds the signed APK, generates
