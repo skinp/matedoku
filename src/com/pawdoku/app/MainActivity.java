@@ -1,5 +1,7 @@
 package com.pawdoku.app;
 
+import static com.pawdoku.app.Theme.*;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
@@ -67,30 +69,6 @@ import java.util.concurrent.Executors;
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
-
-    // Catppuccin Frappé palette.
-    static final int[] REGION_COLORS = {
-            0xFFE78284, // red
-            0xFFEF9F76, // peach
-            0xFFE5C890, // yellow
-            0xFFA6D189, // green
-            0xFF81C8BE, // teal
-            0xFF99D1DB, // sky
-            0xFF8CAAEE, // blue
-            0xFFCA9EE6, // mauve
-            0xFFF4B8E4, // pink
-    };
-    static final int BG = 0xFF303446;       // base
-    static final int MANTLE = 0xFF292C3C;
-    static final int CRUST = 0xFF232634;
-    static final int SURFACE0 = 0xFF414559;
-    static final int SURFACE1 = 0xFF51576D;
-    static final int BLUE = 0xFF8CAAEE;
-    static final int TEAL = 0xFF81C8BE;
-    static final int INK = 0xFFC6D0F5;      // text
-    static final int SUBTEXT = 0xFFA5ADCE;  // subtext0
-    static final int YELLOW = 0xFFE5C890;
-    static final int WRONG_X = 0xFF9E2B25;  // deep red, reads on pastel accents
 
     private SharedPreferences prefs;
     private BoardView board;
@@ -2792,12 +2770,7 @@ public class MainActivity extends Activity {
         ui.postDelayed(step[0], 120);
     }
 
-    /** Grade colours, gentle -> alarming: green/teal/yellow/peach/red. */
-    static int gradeColor(int grade) {
-        int[] colors = {SURFACE0, 0xFFA6D189, 0xFF81C8BE,
-                0xFFE5C890, 0xFFEF9F76, 0xFFE78284};
-        return colors[Math.max(0, Math.min(5, grade))];
-    }
+
 
     /** Derived auto-X: empty cell eliminated by a placed Mate. */
     private boolean isAutoX(int r, int c) {
