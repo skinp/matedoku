@@ -1,11 +1,11 @@
 # Matedoku — Shared Specification
 
-**Status:** Draft 0.4 — target spec for Android + web parity (2026-12-11, updated for Android v1.13)
+**Status:** Draft 0.5 — target spec for Android + web parity (2026-12-11, updated for Android v1.14)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
 **Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
 notably `Puzzle.java`, `GameTimer.java`, `Eliminations.java`, `Stats.java`,
-`GameState.java`, `DraftLimit.java`, `UiSpec.java`) where this document says "Android reference". The web app is
+`GameState.java`, `DraftLimit.java`, `ScreenAwake.java`, `UiSpec.java`) where this document says "Android reference". The web app is
 reviewed separately; known web divergences are listed in §12 as convergence
 TODOs, not as spec.
 
@@ -492,6 +492,21 @@ is spec):
 - **Android fully offline:** the Android app requests **zero permissions**
   and makes no network calls; it must stay that way. No spec feature may
   require connectivity on Android.
+- **Keep screen awake (Android v1.14):** while the app is in the
+  foreground (board and open sheets alike), the screen must not dim or
+  sleep on the system timeout — the player may think over a board
+  untouched for minutes. Android implements this with the window flag
+  `FLAG_KEEP_SCREEN_ON` (activity window plus each sheet/dialog window),
+  which needs **no `WAKE_LOCK` or any other permission**, keeping the
+  zero-permissions rule above. The flag must be cleared when the activity
+  pauses, so a backgrounded app never holds the screen. It is controlled
+  by **Settings → Keep screen awake**, **default on** (including on
+  upgrade); turning it off restores the normal system screen timeout and
+  applies immediately. Help explains it in a SCREEN section. Decision
+  logic: `ScreenAwake.java` (flag only while setting on **and** activity
+  resumed), covered by the JVM harness. Web equivalent is the Screen
+  Wake Lock API where available; absence on web is a platform allowance,
+  not a gameplay divergence.
 - **Web is the more evolved surface** (richer visuals, leaderboard) and
   Android is the lightweight offline build — but core gameplay, grades, par,
   daily board, and stats definitions are shared and must not drift. Visual
@@ -589,6 +604,11 @@ marketing copy live in sheets/menus, not on the main screen.
 
 ### Changelog
 
+- **Draft 0.5 (2026-12-11):** Encodes the Android v1.14 keep-screen-awake
+  behaviour (§12.2): `FLAG_KEEP_SCREEN_ON` on the activity and sheet
+  windows while foregrounded, cleared on pause, Settings → Keep screen
+  awake default on, Help SCREEN section, still zero permissions (no
+  `WAKE_LOCK`). No change to grades, par, or daily seeding.
 - **Draft 0.4 (2026-12-11):** Encodes the Android v1.13 semantics:
   concurrent draft ghost cap by board size (5×5:1, 6×6:2, 7×7:2, 8×8:3,
   9×9:3), no placement budget or selector, over-limit tap is a free no-op

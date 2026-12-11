@@ -9,6 +9,7 @@ import com.pawdoku.app.AttemptTracker;
 import com.pawdoku.app.GameState;
 import com.pawdoku.app.DragStroke;
 import com.pawdoku.app.DraftLimit;
+import com.pawdoku.app.ScreenAwake;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -1112,6 +1113,20 @@ public class TestHarness {
                 }
             }
             System.out.println("draft limit tests done");
+            // v1.14 keep screen awake: default ON, persisted under
+            // its pref key; flag only while setting on AND activity
+            // resumed (foreground play). Paused/backgrounded always
+            // clears, off always clears.
+            if (!ScreenAwake.DEFAULT_ENABLED
+                    || !"keepScreenAwake".equals(ScreenAwake.PREF_KEY)
+                    || !ScreenAwake.shouldKeepScreenOn(true, true)
+                    || ScreenAwake.shouldKeepScreenOn(true, false)
+                    || ScreenAwake.shouldKeepScreenOn(false, true)
+                    || ScreenAwake.shouldKeepScreenOn(false, false)) {
+                System.out.println("FAIL keep screen awake decision");
+                failures++;
+            }
+            System.out.println("keep screen awake tests done");
             System.out.println("drag erase tests done (pre-fix paintX "
                     + "validated: empty-only, drag-remove was broken)");
         }

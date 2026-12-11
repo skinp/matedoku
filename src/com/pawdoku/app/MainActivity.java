@@ -24,6 +24,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -42,6 +44,8 @@ import java.util.concurrent.Executors;
  * colour region; no two Mates touch. Catppuccin Frappé theme,
  * board-first UI (v1.12 game-menu redesign). Draft ghosts are
  * capped concurrently by board size (v1.13, see DraftLimit).
+ * Screen stays awake while playing (v1.14, see ScreenAwake):
+ * FLAG_KEEP_SCREEN_ON, Settings toggle default on, no permission.
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
@@ -91,6 +95,13 @@ public class MainActivity extends Activity {
     int diffPref;    // 0 Any, 1 Easy, 2 Medium, 3 Hard, 4 Expert, 5 Master
     boolean draftEnabled;  // Settings switch: Draft mode available at all
     boolean doubleTapDraftExit = true; // Settings, default ON (v1.12)
+    // Settings, default ON (v1.14): FLAG_KEEP_SCREEN_ON while resumed.
+    boolean keepScreenAwake = ScreenAwake.DEFAULT_ENABLED;
+    // Open sheets are separate windows, so each needs the flag too;
+    // tracked here so toggling/pausing updates every live window.
+    private final java.util.Set<AlertDialog> openDialogs =
+            java.util.Collections.newSetFromMap(
+                    new java.util.WeakHashMap<AlertDialog, Boolean>());
     // Draft ghosts are capped concurrently by board size (v1.13,
     // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
     boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
@@ -153,6 +164,8 @@ public class MainActivity extends Activity {
         timerMode = prefs.getInt("timerMode", 0);
         draftEnabled = prefs.getBoolean("draftEnabled", true);
         doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", true);
+        keepScreenAwake = prefs.getBoolean(ScreenAwake.PREF_KEY,
+                ScreenAwake.DEFAULT_ENABLED);
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         if (!prefs.contains("statsAgg") && completed > 0) {
             // Pre-v1.4 solves: grade/time unknown, kept as a legacy total
@@ -183,6 +196,7 @@ public class MainActivity extends Activity {
                 .putInt("timerMode", timerMode)
                 .putBoolean("draftEnabled", draftEnabled)
                 .putBoolean("doubleTapDraftExit", doubleTapDraftExit)
+                .putBoolean(ScreenAwake.PREF_KEY, keepScreenAwake)
                 .apply();
     }
 
@@ -1181,12 +1195,19 @@ public class MainActivity extends Activity {
                 + "timer to pause; behaviour (soft par / hard limit / "
                 + "strike) lives in Settings. Leaving the app keeps "
                 + "your exact board, marks, hearts and clock.");
+
+        col.addView(sectionLabel("SCREEN"));
+        infoRow(col, IconView.SETTINGS, "Keep screen awake",
+                "On by default (Settings \u2192 Keep screen awake): "
+                + "the screen won't dim while Matedoku is in front, "
+                + "however long you think. Turn it off there to use "
+                + "your normal system screen timeout.");
         closeFooter(col, holder);
         holder[0] = showPausedDialog(new AlertDialog.Builder(this)
                 .setView(sheetScroll(col)));
     }
 
-    /** Settings: zen, timer mode, draft availability, reset stats. */
+    /** Settings: zen, timer, keep-screen-awake, draft, reset stats. */
     private void showSettings() {
         final LinearLayout col = sheetColumn();
         final AlertDialog[] holder = new AlertDialog[1];
@@ -1217,6 +1238,22 @@ public class MainActivity extends Activity {
                     });
             helperText(col, "Soft par just notes it \u00B7 Hard limit "
                     + "restarts \u00B7 Strike costs a heart.");
+
+            col.addView(sectionLabel("SCREEN"));
+            subLabel(col, "Keep screen awake");
+            choiceRow(col, new String[]{"Off", "On"},
+                    keepScreenAwake ? 1 : 0, pos -> {
+                        keepScreenAwake = pos == 1;
+                        save();
+                        // Applies immediately, this sheet included:
+                        // on stops the dimming now, off hands the
+                        // screen back to the system timeout now.
+                        applyKeepScreenAwake();
+                        fill[0].run();
+                    });
+            helperText(col, "On (default): the screen won't dim "
+                    + "while Matedoku is in front. Off: normal "
+                    + "system screen timeout.");
 
             col.addView(sectionLabel("DRAFT"));
             subLabel(col, "Allow Draft");
@@ -1323,9 +1360,35 @@ public class MainActivity extends Activity {
                 manualPaused ? " ❚❚" : "");
     }
 
+    /**
+     * v1.14 keep-screen-awake (see ScreenAwake): set/clear
+     * FLAG_KEEP_SCREEN_ON on the activity window and every open
+     * sheet window to match (setting on && activity resumed).
+     * Called on resume, on pause (clears), and on Settings toggle
+     * (immediate, sheet included). The flag is window-scoped and
+     * needs no permission; clearing on pause is belt-and-braces so
+     * a paused/backgrounded window never holds the screen.
+     */
+    private void applyKeepScreenAwake() {
+        boolean keep = ScreenAwake.shouldKeepScreenOn(
+                keepScreenAwake, activityResumed);
+        applyKeepScreenAwake(getWindow(), keep);
+        for (AlertDialog dialog : openDialogs)
+            applyKeepScreenAwake(dialog.getWindow(), keep);
+    }
+
+    private static void applyKeepScreenAwake(Window window, boolean keep) {
+        if (window == null) return;
+        if (keep) window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else window.clearFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         activityResumed = true;
+        applyKeepScreenAwake();
         // Background interval never counts: re-base the clock.
         if (dialogDepth == 0 && !manualPaused) timer.resume(System.currentTimeMillis());
         if (!timerRunning) {
@@ -1337,6 +1400,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         activityResumed = false;
+        applyKeepScreenAwake(); // clears the flag: background never holds
         timer.pause(System.currentTimeMillis());
         saveTimerState(); // elapsed/remaining preserved across switches
         persistGameState(); // full state: quit and come back to this board
@@ -1346,6 +1410,8 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        activityResumed = false;
+        applyKeepScreenAwake();
         timerHandler.removeCallbacks(timerTick);
         genPool.shutdownNow();
         super.onDestroy();
@@ -1362,7 +1428,14 @@ public class MainActivity extends Activity {
         AlertDialog dialog = builder.create();
         if (dialog.getWindow() != null)
             dialog.getWindow().setBackgroundDrawable(rounded(BG, 18, 0));
+        // Sheets are separate windows: without the flag on the
+        // sheet itself, reading Help/Settings could still dim.
+        openDialogs.add(dialog);
+        applyKeepScreenAwake(dialog.getWindow(),
+                ScreenAwake.shouldKeepScreenOn(
+                        keepScreenAwake, activityResumed));
         dialog.setOnDismissListener(d -> {
+            openDialogs.remove(dialog);
             dialogDepth = Math.max(0, dialogDepth - 1);
             if (dialogDepth == 0 && activityResumed && !boardDone && !manualPaused)
                 timer.resume(System.currentTimeMillis());

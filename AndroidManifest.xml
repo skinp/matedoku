@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.pawdoku.app"
-    android:versionCode="14"
-    android:versionName="1.13">
+    android:versionCode="15"
+    android:versionName="1.14">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
-    <!-- No permissions at all: no INTERNET, no ads, no tracking. Fully offline. -->
+    <!-- No permissions at all: no INTERNET, no ads, no tracking. Fully offline.
+         Keep-screen-awake (v1.14) is FLAG_KEEP_SCREEN_ON, which
+         needs no WAKE_LOCK or any other permission. -->
 
     <application
         android:label="Matedoku"

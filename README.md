@@ -37,6 +37,12 @@ streaks, and stats never leave your phone.
   timer, and undo history are exactly where you left them.
 - **Stats** — solves, clean solves, streaks, mastery by grade, time vs par,
   and a per-board history, all stored on-device.
+- **Keep screen awake** — the screen won't dim while Matedoku is in front,
+  however long you think (Settings → Keep screen awake, on by default;
+  turn it off to use your normal system screen timeout). Implemented with
+  the window flag `FLAG_KEEP_SCREEN_ON`, so it needs no `WAKE_LOCK` — or
+  any other — permission, and it never holds the screen while the app is
+  in the background.
 - Catppuccin **Frappé** theme, board-first layout, works on phones,
   tablets, and foldables in portrait or landscape.
 - Tiny and dependency-free: plain Java, no AndroidX, no Gradle. The whole
@@ -155,7 +161,8 @@ Runs the JVM test harness (`test/TestHarness.java`) against the pure-Java
 game logic — generation uniqueness and region contiguity, grading
 invariants, par table, daily determinism, hearts/hints, drag paint/erase,
 undo, timer, stats, daily lock/streak rules, draft ghost limits and
-reclick rule, and full-state save/restore (including legacy-save migration).
+reclick rule, keep-screen-awake decision, and full-state save/restore
+(including legacy-save migration).
 No Android SDK needed, just JDK 21. The full run takes a few minutes
 (generation/grading sweeps).
 
@@ -166,7 +173,8 @@ a SHA-256 checksum and publishes a GitHub Release
 
 ## Privacy
 
-- **Zero permissions.** No `INTERNET`, no storage, no notifications — the
+- **Zero permissions.** No `INTERNET`, no storage, no notifications, no
+  `WAKE_LOCK` (keep-screen-awake is a window flag, not a permission) — the
   manifest declares none, and the build prints the (empty) permission list
   so you can check.
 - **Fully offline.** No network calls, no analytics, no crash reporting,
@@ -191,6 +199,7 @@ src/com/pawdoku/app/         app source (plain Java)
   UndoStack.java             undo snapshots
   DragStroke.java            drag paint/erase strokes
   DraftLimit.java            concurrent draft ghost cap + reclick rule
+  ScreenAwake.java           keep-screen-awake decision (default on)
   UiSpec.java                responsive layout math
 res/                         launcher icons + Mate piece artwork
 test/TestHarness.java        JVM tests for the pure-Java logic

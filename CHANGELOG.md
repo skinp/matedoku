@@ -3,6 +3,26 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.14 (versionCode 15) — 2026-12-11
+
+Keep-screen-awake release. Gameplay rules, grades, par times, daily
+seeding, and stats format unchanged; still zero permissions.
+
+- **Screen stays awake while playing.** The activity window (and each
+  open sheet/dialog window, which are separate windows) now carries
+  `FLAG_KEEP_SCREEN_ON` while the app is in the foreground, so the screen
+  no longer dims or sleeps while you're thinking over a board. The flag
+  is cleared explicitly on pause, so a backgrounded app never holds the
+  screen. It needs no `WAKE_LOCK` — or any other — permission; the
+  manifest still declares none.
+- **Settings → Keep screen awake**, default **on** (including on upgrade
+  from earlier versions). Turning it off restores the normal system
+  screen timeout; the change applies immediately, Settings sheet
+  included. The decision logic is the new pure-Java `ScreenAwake.java`,
+  with harness coverage for the default, the preference key, and the
+  on/off × foreground/background matrix.
+- **Help** gains a SCREEN section explaining the setting.
+
 ## 1.13 (versionCode 14) — 2026-12-11
 
 Draft-limit release. Grades, par times, and daily seeding unchanged; the
