@@ -1152,24 +1152,27 @@ public class TestHarness {
                     || restored[1][2] != Eliminations.MANUAL_X) {
                 System.out.println("FAIL drag stroke undo"); failures++;
             }
-            // v1.12 double-tap exits Draft (setting default ON):
-            // only intercepted in Draft + setting on; ghost commits,
-            // anything else just exits; normal gesture untouched.
+            // Double-tap in Draft (v1.18 Captain's call): exit
+            // only, ghosts clear, NEVER commit a ghost as a Mate
+            // — on a ghost or any other cell. Setting off or not
+            // in Draft: not intercepted.
             if (DragStroke.doubleTapAction(true, true,
-                        Eliminations.DRAFT) != DragStroke.DT_COMMIT_GHOST
+                        Eliminations.DRAFT) != DragStroke.DT_EXIT_ONLY
                     || DragStroke.doubleTapAction(true, true,
                         Eliminations.EMPTY) != DragStroke.DT_EXIT_ONLY
                     || DragStroke.doubleTapAction(true, true,
                         Eliminations.MANUAL_X) != DragStroke.DT_EXIT_ONLY
                     || DragStroke.doubleTapAction(true, true,
                         Eliminations.MATE) != DragStroke.DT_EXIT_ONLY
+                    || DragStroke.doubleTapAction(true, true,
+                        Eliminations.WRONG_X) != DragStroke.DT_EXIT_ONLY
                     || DragStroke.doubleTapAction(true, false,
                         Eliminations.DRAFT) != DragStroke.DT_NORMAL
                     || DragStroke.doubleTapAction(false, true,
                         Eliminations.DRAFT) != DragStroke.DT_NORMAL
                     || DragStroke.doubleTapAction(false, false,
                         Eliminations.EMPTY) != DragStroke.DT_NORMAL) {
-                System.out.println("FAIL doubleTapAction");
+                System.out.println("FAIL doubleTapAction exit-only");
                 failures++;
             }
             System.out.println("double-tap draft-exit tests done");

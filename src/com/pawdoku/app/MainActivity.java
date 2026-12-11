@@ -62,6 +62,8 @@ import java.util.concurrent.Executors;
  * Daily grade ramp (v1.18, see Puzzle/DAILY-SPEC.md): Master
  * weekends only, weekday target ranges Mon..Fri, from
  * 2026-12-14; earlier/in-progress dailies keep legacy boards.
+ * Double-tap in Draft exits + clears ghosts, never commits
+ * (v1.18).
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
@@ -1370,10 +1372,10 @@ public class MainActivity extends Activity {
                 + draftCountLabel() + "). Removing or clearing a ghost "
                 + "frees its slot. Tap Draft again with ghosts showing "
                 + "to clear them and stay in Draft; tap again with none "
-                + "to exit. Long-press Draft also clears. Double-tap a "
-                + "ghost to commit it as a real Mate and leave Draft "
-                + "(Settings toggle, default on); double-tap elsewhere "
-                + "just leaves Draft.");
+                + "to exit. Long-press Draft also clears. Double-tap "
+                + "anywhere in Draft to leave Draft and clear every "
+                + "ghost (Settings toggle, default on) \u2014 it never "
+                + "commits a ghost as a Mate and never costs a heart.");
         infoRow(col, IconView.UNDO, "Undo",
                 "Steps back one move, hearts included.");
         infoRow(col, IconView.CHECK, "Finish it \u2014 forced endgame",
@@ -1542,12 +1544,13 @@ public class MainActivity extends Activity {
                         persistGameState();
                         fill[0].run();
                     });
-            helperText(col, "In Draft, double-tap a ghost to commit "
-                    + "it as a real Mate and leave Draft. Double-tap "
-                    + "elsewhere just leaves Draft. Tap Draft again "
-                    + "with ghosts showing to clear them and stay in "
-                    + "Draft; tap again with none to exit. Long-press "
-                    + "Draft also clears.");
+            helperText(col, "On (default): in Draft, double-tap "
+                    + "anywhere to leave Draft and clear every ghost "
+                    + "\u2014 no Mate is placed, no heart costs. Off: "
+                    + "double-taps just toggle ghosts and stay in "
+                    + "Draft. Tap Draft again with ghosts showing to "
+                    + "clear them and stay in Draft; tap again with "
+                    + "none to exit. Long-press Draft also clears.");
 
             col.addView(sectionLabel("STATS"));
             actionRow(col, IconView.TRASH, "Reset stats\u2026",
@@ -2414,13 +2417,13 @@ public class MainActivity extends Activity {
                 .start();
     }
 
-    // Double-tap-exits-Draft sequence state (v1.12). The first tap
-    // toggles the ghost immediately (no latency); if a second tap
-    // on the same cell lands inside the window, the first toggle
-    // is reverted exactly (cell, undo entry, counters) and the
-    // double-tap action runs on the pre-sequence state — so
-    // double-tapping a ghost commits it, double-tapping elsewhere
-    // just exits Draft with no mark left behind.
+    // Double-tap-exits-Draft sequence state (v1.12; exit-only
+    // since v1.18). The first tap toggles the ghost immediately
+    // (no latency); if a second tap on the same cell lands
+    // inside the window, the first toggle is reverted exactly
+    // (cell, undo entry, counters), Draft exits and every ghost
+    // clears — no Mate is placed and no heart can cost, whether
+    // the double-tap landed on a ghost or anywhere else.
     private int lastDraftTapR = -1, lastDraftTapC = -1;
     private int lastDraftPreState, lastDraftCounters;
     private boolean lastDraftChanged;
@@ -2455,37 +2458,26 @@ public class MainActivity extends Activity {
             }
         }
         resetDraftTapSequence();
-        int action = DragStroke.doubleTapAction(true,
-                doubleTapDraftExit, preState);
+        // Exit only (v1.18): leave Draft, clear every ghost, place
+        // nothing. One undo snapshot restores the ghost board.
         draftMode = false;
-        if (action == DragStroke.DT_COMMIT_GHOST && !isAutoX(r, c)) {
-            // Commit: one undo snapshot restores the ghost board.
+        boolean hadGhosts = hasDrafts();
+        if (hadGhosts) {
             pushUndo();
             for (int i = 0; i < state.length; i++)
                 for (int j = 0; j < state[i].length; j++)
                     if (state[i][j] == Eliminations.DRAFT)
                         state[i][j] = Eliminations.EMPTY;
-            saveDraftsCleared();
-            refreshClearDrafts();
-            updateDraftUi();
-            applyMateToggle(r, c); // normal heart/win rules
-            if (board != null) board.announceForAccessibility(
-                    "Ghost committed as a Mate. Draft mode off.");
-        } else {
-            if (action == DragStroke.DT_COMMIT_GHOST)
-                Toast.makeText(this, "That square is eliminated "
-                        + "\u2014 ghost kept, Draft off",
-                        Toast.LENGTH_SHORT).show();
-            else Toast.makeText(this, "Draft off",
-                    Toast.LENGTH_SHORT).show();
-            saveDrafts();
-            refreshClearDrafts();
-            updateDraftUi();
-            board.invalidate();
-            persistGameState();
-            if (board != null) board.announceForAccessibility(
-                    "Draft mode off");
         }
+        saveDraftsCleared();
+        refreshClearDrafts();
+        updateDraftUi();
+        board.invalidate();
+        persistGameState();
+        String msg = hadGhosts ? "Draft off \u00B7 ghosts cleared"
+                : "Draft off";
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        if (board != null) board.announceForAccessibility(msg);
     }
 
     private void clearDrafts(boolean toast) {
@@ -2767,8 +2759,7 @@ public class MainActivity extends Activity {
     }
 
     /** Mate placement/removal with the undo snapshot already
-     *  pushed by the caller (double-tap ghost commit pushes one
-     *  snapshot for clear-drafts + placement together). */
+     *  pushed by the caller. */
     private void applyMateToggle(int r, int c) {
         if (state[r][c] == Eliminations.MATE) {
             state[r][c] = Eliminations.EMPTY;

@@ -3,6 +3,43 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.18 (versionCode 19) — 2026-12-11
+
+Daily grade-ramp + draft double-tap release. Par times unchanged; the
+Daily board changes deliberately and versioned (algorithm 1, below);
+still zero permissions.
+
+- **Daily grade ramp — Master is weekend-only** (from **2026-12-14**, a
+  Monday, so the first ramp week runs Mon–Sun intact). The Daily stays
+  7×7 every day, but the target grade now ramps through the week:
+  Mon Easy–Medium, Tue Easy–Hard, Wed Medium–Expert, Thu Hard–Expert,
+  Fri Expert, Sat Expert–Master, Sun Master. Weekdays are hard-capped
+  at Expert — no weekday Master, ever. Implementation is a
+  deterministic generate-and-test over a seed sequence
+  (`seed(k) = splitmix64((dateInt XOR "MATEDOKU") + k·goldenGamma)`):
+  phase A accepts the target range, phase B a widened range, phase C
+  the hard cap only, with the earliest cap-satisfying board as fallback
+  (`Puzzle.forDailyDetailed`; full portable spec + golden test vectors
+  in [DAILY-SPEC.md](DAILY-SPEC.md), reproducible with
+  `tools/DailyVectors.java`). `seed(0)` is the legacy seed, so a date
+  whose legacy board already fits its target keeps that exact board.
+- **No mid-day board changes:** dates before 2026-12-14 keep their
+  legacy boards exactly, and an in-progress or solved daily dealt under
+  the legacy algorithm keeps that board after upgrading. **Snapshot
+  codec v6** stores the algorithm the board was dealt under
+  (`GameState.dailyAlgo`); v5 and earlier saves decode as legacy.
+- **Draft double-tap is exit-only — it never commits.** Double-tapping
+  anywhere in Draft (on a ghost or elsewhere) now exits Draft and
+  clears every ghost; no Mate is placed and no heart can cost. This
+  supersedes the v1.12 behaviour where double-tapping a ghost committed
+  it as a real Mate. The "Double-tap exits Draft" Settings toggle
+  (default on) still controls it: with the toggle off, double-taps just
+  toggle ghosts and Draft stays on. `DragStroke.DT_COMMIT_GHOST` is
+  removed; one undo snapshot restores the ghost board.
+- Harness coverage for the ramp (weekday math, cutoff, golden vectors,
+  determinism, cap sweep), the v6 snapshot marker / v5 legacy decode,
+  and exit-only double-tap on every cell state.
+
 ## 1.17 (versionCode 18) — 2026-12-11
 
 Personal-bests release. Grades, par times, and daily seeding unchanged;
