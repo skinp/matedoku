@@ -74,6 +74,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     final Sheets sheets = new Sheets(this);
     final StatsSheets statsSheets = new StatsSheets(this);
     final GameStore store = new GameStore(this);
+    final Chrome chrome = new Chrome(this);
     BoardView board;
     TextView timerView, gradePill, sizeView, streakView, draftChip;
     LinearLayout streakBox;
@@ -187,6 +188,15 @@ public class MainActivity extends Activity implements BoardView.Host {
     void saveDrafts() { store.saveDrafts(); }
     void restoreDrafts() { store.restoreDrafts(); }
 
+
+    void buildUi() { chrome.buildUi(); }
+    void updateFinishMargins() { chrome.updateFinishMargins(); }
+    void updateStatus() { chrome.updateStatus(); }
+    void refreshFinishButton() { chrome.refreshFinishButton(); }
+    void updateDraftUi() { chrome.updateDraftUi(); }
+    void refreshDraftAllowance() { chrome.refreshDraftAllowance(); }
+    void refreshClearDrafts() { chrome.refreshClearDrafts(); }
+
     // ---- BoardView.Host ----
     public Puzzle puzzle() { return puzzle; }
     public int[][] state() { return state; }
@@ -268,218 +278,16 @@ public class MainActivity extends Activity implements BoardView.Host {
      * Landscape: info in left rail, strip stays attached above
      * the board. Rebuilt on rotation/resize, state untouched.
      */
-    void buildUi() {
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int wDp = Math.round(dm.widthPixels / dm.density);
-        int hDp = Math.round(dm.heightPixels / dm.density);
-        layout = UiSpec.layout(wDp, hDp);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(layout.landscape
-                ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
-        applyInsets(root);
-
-        if (layout.landscape) {
-            LinearLayout rail = new LinearLayout(this);
-            rail.setOrientation(LinearLayout.VERTICAL);
-            rail.addView(makeTopBar());
-            // Breathing room, weighted like portrait: less above the
-            // status block, more below it, actions at the rail foot.
-            View flex1 = new View(this);
-            rail.addView(flex1, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.6f));
-            rail.addView(makeInfoColumn());
-            View flex2 = new View(this);
-            rail.addView(flex2, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.4f));
-            rail.addView(makeBottomBar());
-            root.addView(rail, new LinearLayout.LayoutParams(
-                    dp(layout.railDp), LinearLayout.LayoutParams.MATCH_PARENT));
-            board = new BoardView(this, this);
-            board.setContentDescription("Matedoku board");
-            // Strip stays attached above the grid in landscape too.
-            LinearLayout boardWrap = new LinearLayout(this);
-            boardWrap.setOrientation(LinearLayout.VERTICAL);
-            boardWrap.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams stripLp =
-                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
-                            dp(layout.boardStripDp));
-            stripLp.gravity = Gravity.CENTER_HORIZONTAL;
-            boardWrap.addView(makeBoardStrip(), stripLp);
-            View stripGap = new View(this);
-            boardWrap.addView(stripGap, new LinearLayout.LayoutParams(
-                    dp(layout.boardSideDp), dp(layout.stripBoardGapDp)));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                    dp(layout.boardSideDp), dp(layout.boardSideDp));
-            bp.gravity = Gravity.CENTER_HORIZONTAL;
-            boardWrap.addView(board, bp);
-            root.addView(boardWrap, new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        } else {
-            root.addView(makeTopBar(), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(layout.topBarDp)));
-            // Breathing gaps as weighted spacers (weights = the dp
-            // gaps UiSpec computed): sections space out over the
-            // full height and the action row anchors near the
-            // bottom, above the nav inset in root padding. Insets
-            // shrink the spacers proportionally; nothing clips.
-            // Modest fixed gap under top buttons (not giant).
-            root.addView(spacer(layout.topGapDp));
-            root.addView(makeInfoBar(), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(layout.statusRowDp)));
-            root.addView(spacer(layout.statusBoardGapDp));
-            // Board-attached strip: same width as board, edges
-            // aligned, tight gap down to the grid.
-            LinearLayout.LayoutParams stripLp =
-                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
-                            dp(layout.boardStripDp));
-            stripLp.gravity = Gravity.CENTER_HORIZONTAL;
-            root.addView(makeBoardStrip(), stripLp);
-            View stripGap = new View(this);
-            LinearLayout.LayoutParams gapLp =
-                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
-                            dp(layout.stripBoardGapDp));
-            gapLp.gravity = Gravity.CENTER_HORIZONTAL;
-            root.addView(stripGap, gapLp);
-            board = new BoardView(this, this);
-            board.setContentDescription("Matedoku board");
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                    dp(layout.boardSideDp), dp(layout.boardSideDp));
-            bp.gravity = Gravity.CENTER_HORIZONTAL;
-            root.addView(board, bp);
-            root.addView(spacer(layout.boardBottomGapDp));
-            root.addView(makeBottomBar(), new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(layout.bottomBarDp)));
-        }
-        // Overlay frame: the Finish it pill floats above the
-        // action bar (portrait: centred in the breathing gap;
-        // landscape: over the rail foot) instead of joining the
-        // bottom row, so its appearance shifts nothing.
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(BG);
-        frame.addView(root, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        finishButton = new TextView(this);
-        finishButton.setText("\u2713  Finish it");
-        finishButton.setTextSize(16);
-        finishButton.setTypeface(Typeface.DEFAULT_BOLD);
-        finishButton.setTextColor(CRUST);
-        finishButton.setGravity(Gravity.CENTER);
-        finishButton.setSingleLine(true);
-        finishButton.setPadding(dp(22), 0, dp(22), 0);
-        finishButton.setBackground(sheets.cardBg(BLUE, 0xFFA6C0F5, 26, 0));
-        finishButton.setClickable(true);
-        finishButton.setFocusable(true);
-        finishButton.setElevation(dp(6));
-        finishButton.setVisibility(View.GONE);
-        finishButton.setOnClickListener(v -> finishIt());
-        FrameLayout.LayoutParams finishLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, dp(52));
-        finishLp.gravity = layout.landscape
-                ? Gravity.BOTTOM | Gravity.LEFT
-                : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        frame.addView(finishButton, finishLp);
-        // Hint ladder banner: explanation card above the action
-        // bar (above the Finish pill when both show), so the
-        // step text persists while the highlight is studied.
-        hintBanner = new TextView(this);
-        hintBanner.setTextSize(14);
-        hintBanner.setTextColor(INK);
-        hintBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
-        hintBanner.setBackground(sheets.rounded(MANTLE, 14, SURFACE1));
-        hintBanner.setElevation(dp(6));
-        hintBanner.setMaxLines(4);
-        hintBanner.setVisibility(View.GONE);
-        FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT);
-        bannerLp.gravity = layout.landscape
-                ? Gravity.BOTTOM | Gravity.LEFT
-                : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        frame.addView(hintBanner, bannerLp);
-        if (hintStep > 0 && !boardDone && !manualPaused)
-            showHintBanner();
-        updateFinishMargins();
-        setContentView(frame);
-        frame.requestApplyInsets();
-        updateDraftUi();
-        updateStatus();
-    }
 
     /** Root padding = side pad + system-bar/cutout insets. */
-    void applyInsets(final LinearLayout root) {
-        final int pad = dp(layout.sidePaddingDp);
-        root.setPadding(pad, dp(6), pad, dp(6));
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int l = insets.getSystemWindowInsetLeft();
-            int t = insets.getSystemWindowInsetTop();
-            int r = insets.getSystemWindowInsetRight();
-            int b = insets.getSystemWindowInsetBottom();
-            if (Build.VERSION.SDK_INT >= 28
-                    && insets.getDisplayCutout() != null) {
-                android.view.DisplayCutout cut = insets.getDisplayCutout();
-                l = Math.max(l, cut.getSafeInsetLeft());
-                t = Math.max(t, cut.getSafeInsetTop());
-                r = Math.max(r, cut.getSafeInsetRight());
-                b = Math.max(b, cut.getSafeInsetBottom());
-            }
-            v.setPadding(l + pad, t + dp(6), r + pad, b + dp(6));
-            insetLeft = l;
-            insetBottom = b;
-            updateFinishMargins();
-            return insets;
-        });
-    }
+
 
     /**
      * Finish pill sits just above the action bar, inset-aware;
      * the hint banner sits above it when both are visible.
      */
-    void updateFinishMargins() {
-        if (layout == null) return;
-        int base = dp(layout.bottomBarDp + 16) + insetBottom;
-        boolean finishVisible = finishButton != null
-                && finishButton.getVisibility() == View.VISIBLE;
-        if (finishButton != null) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
-                    finishButton.getLayoutParams();
-            if (lp != null) {
-                lp.bottomMargin = base;
-                if (layout.landscape) {
-                    lp.leftMargin = dp(layout.sidePaddingDp + 8)
-                            + insetLeft;
-                    lp.width = dp(Math.max(120, layout.railDp
-                            - 2 * layout.sidePaddingDp - 16));
-                } else {
-                    lp.leftMargin = 0;
-                    lp.width = FrameLayout.LayoutParams.WRAP_CONTENT;
-                }
-                finishButton.setLayoutParams(lp);
-            }
-        }
-        if (hintBanner != null) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
-                    hintBanner.getLayoutParams();
-            if (lp != null) {
-                lp.bottomMargin = base + (finishVisible ? dp(64) : 0);
-                if (layout.landscape) {
-                    lp.leftMargin = dp(layout.sidePaddingDp + 8)
-                            + insetLeft;
-                    lp.width = dp(Math.max(120, layout.railDp
-                            - 2 * layout.sidePaddingDp - 16));
-                } else {
-                    lp.leftMargin = dp(12);
-                    lp.rightMargin = dp(12);
-                    lp.width = dp(layout.boardSideDp);
-                }
-                hintBanner.setLayoutParams(lp);
-            }
-        }
-    }
+
 
     /** Show the current ladder step's explanation banner. */
     void showHintBanner() {
@@ -524,13 +332,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     }
 
     /** Weighted vertical spacer; weight carries the intended dp gap. */
-    View spacer(int gapDp) {
-        View v = new View(this);
-        v.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0,
-                Math.max(1, gapDp)));
-        return v;
-    }
+
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
@@ -542,80 +344,11 @@ public class MainActivity extends Activity implements BoardView.Host {
         if (board != null) board.invalidate();
     }
 
-    LinearLayout makeTopBar() {
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        gameButton = iconButton(IconView.GAME, "Game menu",
-                v -> showGameSheet());
-        gameButton.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(Math.round(126 * layout.unit)),
-                dp(layout.iconButtonDp)));
-        top.addView(gameButton);
-        View spacer = new View(this);
-        top.addView(spacer, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        top.addView(iconButton(IconView.HELP, "How to play",
-                v -> showHelp()));
-        top.addView(iconButton(IconView.STATS, "Stats", v -> showStats()));
-        top.addView(iconButton(IconView.SETTINGS, "Settings",
-                v -> showSettings()));
-        return top;
-    }
 
-    void makeInfoViews() {
-        timerView = new TextView(this);
-        timerView.setTextSize(layout.timerTextSp);
-        timerView.setTypeface(Typeface.DEFAULT_BOLD);
-        timerView.setTextColor(INK);
-        timerView.setContentDescription("Timer. Tap to pause or resume.");
-        timerView.setOnClickListener(v -> setManualPaused(!manualPaused));
-        gradePill = new TextView(this);
-        gradePill.setTextSize(layout.gradeTextSp);
-        gradePill.setTypeface(Typeface.DEFAULT_BOLD);
-        gradePill.setTextColor(CRUST);
-        gradePill.setPadding(dp(8), dp(3), dp(8), dp(3));
-        sizeView = new TextView(this);
-        sizeView.setTextSize(layout.modeTextSp);
-        sizeView.setTextColor(SUBTEXT);
-        // DRAFT chip (v1.12): unmissable Draft signalling in the
-        // info bar, shown only while Draft mode is active.
-        draftChip = new TextView(this);
-        draftChip.setText("DRAFT 0/2");
-        draftChip.setTextSize(11);
-        draftChip.setTypeface(Typeface.DEFAULT_BOLD);
-        draftChip.setTextColor(CRUST);
-        draftChip.setPadding(dp(8), dp(3), dp(8), dp(3));
-        draftChip.setBackground(sheets.rounded(0xFFCA9EE6, 9, 0));
-        draftChip.setContentDescription("Draft mode is on");
-        draftChip.setVisibility(View.GONE);
-        streakView = new TextView(this);
-        streakView.setTextSize(layout.modeTextSp);
-        streakView.setTypeface(Typeface.DEFAULT_BOLD);
-        streakView.setTextColor(INK);
-        streakView.setGravity(Gravity.CENTER_VERTICAL);
-        flameView = new IconView(this, IconView.FLAME, null);
-        flameView.scale = layout.unit * 0.92f;
-        flameView.setImportantForAccessibility(
-                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        streakBox = new LinearLayout(this);
-        streakBox.setGravity(Gravity.CENTER_VERTICAL);
-        streakBox.addView(flameView, new LinearLayout.LayoutParams(
-                dp(Math.round(24 * layout.unit)),
-                dp(Math.round(30 * layout.unit))));
-        LinearLayout.LayoutParams streakNumLp =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        streakNumLp.setMargins(dp(2), 0, 0, 0);
-        streakBox.addView(streakView, streakNumLp);
-    }
 
-    void makeStripViews() {
-        heartsView = new HeartsView(this);
-        heartsView.scale = layout.unit;
-        bubblesView = new BubblesView(this);
-        bubblesView.scale = layout.unit;
-    }
+
+
+
 
     /**
      * Info bar (proposal B, no card/divider): timer, difficulty
@@ -623,153 +356,23 @@ public class MainActivity extends Activity implements BoardView.Host {
      * No Daily text (top game pill carries it), no hearts/bubbles
      * (they live on the board-attached strip).
      */
-    LinearLayout makeInfoBar() {
-        makeInfoViews();
-        LinearLayout info = new LinearLayout(this);
-        info.setGravity(Gravity.CENTER_VERTICAL);
-        info.setPadding(dp(4), 0, dp(4), 0);
-        info.addView(timerView);
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        pillLp.setMargins(dp(16), 0, dp(14), 0);
-        info.addView(gradePill, pillLp);
-        info.addView(sizeView);
-        LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        draftLp.setMargins(dp(10), 0, 0, 0);
-        info.addView(draftChip, draftLp);
-        View spacer = new View(this);
-        info.addView(spacer, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        info.addView(streakBox);
-        return info;
-    }
+
 
     /** Landscape rail info: same B content, stacked. */
-    LinearLayout makeInfoColumn() {
-        makeInfoViews();
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(8), 0, dp(8), 0);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(timerView);
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        pillLp.setMargins(dp(14), 0, dp(12), 0);
-        row.addView(gradePill, pillLp);
-        row.addView(sizeView);
-        LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        draftLp.setMargins(dp(10), 0, 0, 0);
-        row.addView(draftChip, draftLp);
-        col.addView(row);
-        LinearLayout.LayoutParams streakLp =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT);
-        streakLp.setMargins(0, dp(6), 0, 0);
-        col.addView(streakBox, streakLp);
-        return col;
-    }
+
 
     /**
      * Board-attached strip (proposal C): directly above the grid,
      * caller sizes it to board width so edges align. Placed-Mate
      * hit bubbles left, hearts right. No card/header chrome.
      */
-    LinearLayout makeBoardStrip() {
-        makeStripViews();
-        LinearLayout strip = new LinearLayout(this);
-        strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.addView(bubblesView, new LinearLayout.LayoutParams(
-                dp(layout.bubblesWidthDp),
-                LinearLayout.LayoutParams.MATCH_PARENT));
-        View spacer = new View(this);
-        strip.addView(spacer, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        strip.addView(heartsView, new LinearLayout.LayoutParams(
-                dp(layout.heartsWidthDp),
-                LinearLayout.LayoutParams.MATCH_PARENT));
-        return strip;
-    }
 
-    LinearLayout makeBottomBar() {
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setGravity(Gravity.CENTER);
-        undoButton = bottomButton(IconView.UNDO, "Undo", "Undo",
-                v -> undo());
-        bottom.addView(undoButton);
-        hintButton = bottomButton(IconView.HINT, "Hint",
-                "Hint ladder: nudge, elimination, reveal. "
-                        + "3 credits per board, hearts untouched",
-                v -> hint());
-        hintButton.setOnLongClickListener(v -> {
-            Toast.makeText(this, zen
-                    ? "Hints are unlimited in Zen mode"
-                    : "Hint credits: "
-                            + HintPolicy.hintsLeft(attempt.hints)
-                            + " of " + HintPolicy.BUDGET
-                            + " left this board (hearts untouched)",
-                    Toast.LENGTH_SHORT).show();
-            return true;
-        });
-        bottom.addView(hintButton);
-        draftButton = bottomButton(IconView.DRAFT, "Draft",
-                "Draft mode: ghost Mates, free and unchecked, capped by board size",
-                v -> onDraftButton());
-        // Long-press clears ghosts in place (stays in/out of Draft),
-        // same clear as a reclick while Draft is on.
-        draftButton.setOnLongClickListener(v -> {
-            clearDrafts(true);
-            return true;
-        });
-        bottom.addView(draftButton);
-        clearDraftsButton = bottomButton(IconView.CLEAR, "Clear",
-                "Clear all draft ghosts", v -> clearDrafts(true));
-        clearDraftsButton.setVisibility(View.GONE); // only when drafts exist
-        bottom.addView(clearDraftsButton);
-        if (layout.landscape)
-            bottom.setLayoutParams(new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(layout.bottomBarDp)));
-        return bottom;
-    }
 
-    IconView iconButton(int type, String description,
-                                View.OnClickListener listener) {
-        IconView b = new IconView(this, type, null);
-        b.scale = layout.unit * 1.22f; // v1.7: top glyphs read at a glance
-        b.setContentDescription(description);
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.setBackgroundResource(android.R.drawable.list_selector_background);
-        b.setOnClickListener(listener);
-        b.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(layout.iconButtonDp), dp(layout.iconButtonDp)));
-        return b;
-    }
 
-    IconView bottomButton(int type, String label, String description,
-                                  View.OnClickListener listener) {
-        IconView b = new IconView(this, type, label);
-        b.scale = layout.unit * 1.12f;
-        b.setContentDescription(description);
-        b.setClickable(true);
-        b.setFocusable(true);
-        b.setBackgroundResource(android.R.drawable.list_selector_background);
-        b.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                dp(layout.bottomButtonWidthDp(4)),
-                LinearLayout.LayoutParams.MATCH_PARENT);
-        lp.setMargins(dp(4), 0, dp(4), 0);
-        b.setLayoutParams(lp);
-        return b;
-    }
+
+
+
+
 
     // ---- sheets -------------------------------------------------------------
     // All sheets go through showPausedDialog: the timer pauses while any
@@ -1536,50 +1139,9 @@ public class MainActivity extends Activity implements BoardView.Host {
      * updateStatus too, so any board change (Mate overwriting a
      * ghost, undo, restore) keeps the count honest.
      */
-    void refreshDraftAllowance() {
-        int ghosts = ghostCount();
-        boolean atCap = ghosts >= draftLimit();
-        if (draftButton != null) {
-            draftButton.badge = draftEnabled ? draftCountLabel() : null;
-            draftButton.badgeColor = atCap ? 0xFFE78284 : 0xFFCA9EE6;
-            draftButton.setContentDescription(!draftMode
-                    ? "Draft mode off, " + draftCountLabel() + " ghosts. "
-                            + "Tap to turn Draft on: ghost Mates, free "
-                            + "and unchecked, at most " + draftLimit()
-                            + " at once on this board."
-                    : ghosts > 0
-                    ? "Draft mode on, " + draftCountLabel() + " ghosts. "
-                            + "Tap to clear all ghosts and stay in Draft. "
-                            + "Long-press also clears."
-                    : "Draft mode on, " + draftCountLabel() + " ghosts. "
-                            + "Tap to turn Draft off.");
-            draftButton.invalidate();
-        }
-        if (draftChip != null) {
-            draftChip.setText("DRAFT " + draftCountLabel());
-            draftChip.setContentDescription("Draft mode is on, "
-                    + draftCountLabel() + " ghosts, limit "
-                    + draftLimit() + " at once");
-            draftChip.setVisibility(draftMode && draftEnabled
-                    ? View.VISIBLE : View.GONE);
-        }
-        if (board != null)
-            board.setContentDescription(draftMode && draftEnabled
-                    ? "Matedoku board, Draft mode on, "
-                            + draftCountLabel() + " ghosts"
-                    : "Matedoku board");
-        refreshClearDrafts();
-    }
 
-    void updateDraftUi() {
-        if (draftButton != null) {
-            draftButton.setVisibility(draftEnabled ? View.VISIBLE : View.GONE);
-            draftButton.active = draftMode;
-        }
-        refreshDraftAllowance();
-        updateStatus();
-        if (board != null) board.invalidate();
-    }
+
+
 
     boolean hasDrafts() {
         if (state == null) return false;
@@ -1589,11 +1151,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     }
 
     /** Clear-drafts control is contextual: only while ghosts exist. */
-    void refreshClearDrafts() {
-        if (clearDraftsButton == null) return;
-        clearDraftsButton.setVisibility(
-                draftEnabled && hasDrafts() ? View.VISIBLE : View.GONE);
-    }
+
 
     /**
      * Tap in Draft mode: place/remove a ghost Mate. Free, never
@@ -1747,86 +1305,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * and board strip (bubbles left, hearts right). Mode text
      * lives in the top game pill. Rest lives in the sheets.
      */
-    void updateStatus() {
-        if (timerView == null) return;
-        timerView.setText(timerText());
-        timerView.setContentDescription(zen
-                ? "Timer off in Zen mode. Tap to pause or resume."
-                : timer.overtime
-                        ? statsSheets.fmtTime(timer.elapsedMs - timer.parMs)
-                                + " over par. Tap to pause or resume."
-                        : statsSheets.fmtTime(Math.max(0, timer.remainingMs))
-                                + " left to par. Tap to pause or resume.");
-        boolean low = !zen && puzzle != null && !manualPaused
-                && (timer.overtime || timer.remainingMs < 30000);
-        timerView.setTextColor(low ? 0xFFE78284 : INK); // Frappé red when low
 
-        int grade = puzzle != null ? puzzle.grade() : 0;
-        gradePill.setText(UiSpec.gradeShort(grade));
-        GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(9));
-        pillBg.setColor(gradeColor(grade));
-        gradePill.setBackground(pillBg);
-        gradePill.setTextColor(grade == 0 ? SUBTEXT : CRUST);
-        gradePill.setContentDescription(puzzle != null
-                ? "Difficulty " + Puzzle.gradeName(grade) + ", "
-                  + Puzzle.gradeDescriptor(grade) : "Difficulty");
-
-        int size = puzzle != null ? puzzle.n : Puzzle.sizeForLevel(level);
-        sizeView.setText(size + "×" + size);
-        sizeView.setContentDescription(size + " by " + size + " grid");
-        int streak = dailyMode ? effectiveDailyStreak()
-                : (stats != null ? stats.currentStreak : 0);
-        streakView.setText(String.valueOf(streak));
-        String streakDesc = dailyMode
-                ? "Daily streak " + streak
-                : "Solve streak " + streak;
-        streakView.setContentDescription(streakDesc);
-        if (streakBox != null) streakBox.setContentDescription(streakDesc);
-        if (gameButton != null) {
-            gameButton.modeText = dailyMode ? "Daily" : "Endless";
-            gameButton.setContentDescription(dailyMode
-                    ? "Game menu, daily puzzle"
-                    : "Game menu, endless puzzle");
-            gameButton.invalidate();
-        }
-
-        heartsView.zen = zen;
-        heartsView.hearts = hearts;
-        heartsView.setContentDescription(zen ? "Zen mode, no hearts"
-                : hearts + " of 3 hearts left");
-        heartsView.invalidate();
-
-        bubblesView.total = size;
-        bubblesView.filled = catsPlaced;
-        bubblesView.setContentDescription(catsPlaced + " of " + size
-                + " Mates placed");
-        bubblesView.invalidate();
-
-        if (hintButton != null) {
-            // Tiny badge: hint credits left this attempt (v1.16
-            // separate budget; Zen unlimited). Hearts untouched.
-            int left = HintPolicy.hintsLeft(attempt.hints);
-            hintButton.badge = zen ? "∞" : String.valueOf(left);
-            hintButton.badgeColor = !zen && left == 0
-                    ? 0xFFE78284 : 0xFFE5C890;
-            hintButton.setContentDescription(zen
-                    ? "Hint ladder, unlimited in Zen mode. Tap for "
-                            + "a nudge, tap again to escalate."
-                    : "Hint ladder, " + left + " of "
-                            + HintPolicy.BUDGET + " credits left "
-                            + "this board. Tap for a nudge, tap "
-                            + "again to escalate for free. "
-                            + "Hearts are never spent on hints.");
-            hintButton.invalidate();
-        }
-        if (undoButton != null) {
-            undoButton.dimmed = undoStack.isEmpty();
-            undoButton.invalidate();
-        }
-        refreshDraftAllowance();
-        refreshFinishButton();
-    }
 
     /**
      * Finish it pill visibility (see AutoFinish for the soundness
@@ -1835,42 +1314,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * board that stopped being trivial, and fades/slides in only
      * on the transition to visible.
      */
-    void refreshFinishButton() {
-        if (finishButton == null) return;
-        java.util.List<int[]> cells = (!finishing && puzzle != null
-                && state != null)
-                ? AutoFinish.remainingCells(puzzle.region,
-                        puzzle.solutionCol, state)
-                : null;
-        boolean show = !finishing && AutoFinish.shouldShow(
-                finishEnabled, draftMode, boardDone, manualPaused,
-                generating, cells == null ? 0 : cells.size());
-        boolean wasVisible = finishButton.getVisibility()
-                == View.VISIBLE;
-        if (show) {
-            int n = cells.size();
-            finishButton.setContentDescription("Finish it: place the "
-                    + "last " + n + " forced Mate" + (n == 1 ? "" : "s")
-                    + ". No heart cost; the solve will be marked "
-                    + "autofinished.");
-            if (finishButton.getVisibility() != View.VISIBLE) {
-                finishButton.setAlpha(0f);
-                finishButton.setTranslationY(dp(12));
-                finishButton.setVisibility(View.VISIBLE);
-                finishButton.animate().alpha(1f).translationY(0f)
-                        .setDuration(220).start();
-                if (board != null) board.announceForAccessibility(
-                        "Finish it available: every remaining Mate "
-                                + "is forced");
-            }
-        } else if (finishButton.getVisibility() == View.VISIBLE) {
-            finishButton.animate().cancel();
-            finishButton.setVisibility(View.GONE);
-        }
-        // Restack the banner only on visibility transitions;
-        // this runs on every timer tick.
-        if (show != wasVisible) updateFinishMargins();
-    }
+
 
     /**
      * Tap Finish it: place every remaining forced Mate in a
