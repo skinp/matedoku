@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.graphics.DashPathEffect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -39,7 +40,7 @@ import java.util.concurrent.Executors;
 /**
  * Matedoku — offline logic puzzle. Place one Mate per row, column and
  * colour region; no two Mates touch. Catppuccin Frappé theme,
- * board-first UI (v1.11 code-review refactor; no gameplay change). No internet permission, no account.
+ * board-first UI (v1.12 game-menu redesign; no gameplay change). No internet permission, no account.
  */
 public class MainActivity extends Activity {
 
@@ -59,6 +60,9 @@ public class MainActivity extends Activity {
     static final int MANTLE = 0xFF292C3C;
     static final int CRUST = 0xFF232634;
     static final int SURFACE0 = 0xFF414559;
+    static final int SURFACE1 = 0xFF51576D;
+    static final int BLUE = 0xFF8CAAEE;
+    static final int TEAL = 0xFF81C8BE;
     static final int INK = 0xFFC6D0F5;      // text
     static final int SUBTEXT = 0xFFA5ADCE;  // subtext0
     static final int YELLOW = 0xFFE5C890;
@@ -66,7 +70,7 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private BoardView board;
-    private TextView timerView, gradePill, sizeView, streakView;
+    private TextView timerView, gradePill, sizeView, streakView, draftChip;
     private LinearLayout streakBox;
     private IconView flameView;
     private IconView gameButton;
@@ -84,6 +88,7 @@ public class MainActivity extends Activity {
     int completed;
     int diffPref;    // 0 Any, 1 Easy, 2 Medium, 3 Hard, 4 Expert, 5 Master
     boolean draftEnabled;  // Settings switch: Draft mode available at all
+    boolean doubleTapDraftExit = true; // Settings, default ON (v1.12)
     boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
     boolean draftMode;     // in-board toggle: taps place ghost Mates
@@ -143,6 +148,7 @@ public class MainActivity extends Activity {
         if (diffPref < 0 || diffPref > 5) diffPref = 0;
         timerMode = prefs.getInt("timerMode", 0);
         draftEnabled = prefs.getBoolean("draftEnabled", true);
+        doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", true);
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         if (!prefs.contains("statsAgg") && completed > 0) {
             // Pre-v1.4 solves: grade/time unknown, kept as a legacy total
@@ -171,7 +177,9 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("level", level).putBoolean("zen", zen)
                 .putInt("completed", completed).putInt("diffPref", diffPref)
                 .putInt("timerMode", timerMode)
-                .putBoolean("draftEnabled", draftEnabled).apply();
+                .putBoolean("draftEnabled", draftEnabled)
+                .putBoolean("doubleTapDraftExit", doubleTapDraftExit)
+                .apply();
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -354,6 +362,17 @@ public class MainActivity extends Activity {
         sizeView = new TextView(this);
         sizeView.setTextSize(layout.modeTextSp);
         sizeView.setTextColor(SUBTEXT);
+        // DRAFT chip (v1.12): unmissable Draft signalling in the
+        // info bar, shown only while Draft mode is active.
+        draftChip = new TextView(this);
+        draftChip.setText("DRAFT");
+        draftChip.setTextSize(11);
+        draftChip.setTypeface(Typeface.DEFAULT_BOLD);
+        draftChip.setTextColor(CRUST);
+        draftChip.setPadding(dp(8), dp(3), dp(8), dp(3));
+        draftChip.setBackground(rounded(0xFFCA9EE6, 9, 0));
+        draftChip.setContentDescription("Draft mode is on");
+        draftChip.setVisibility(View.GONE);
         streakView = new TextView(this);
         streakView.setTextSize(layout.modeTextSp);
         streakView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -401,6 +420,11 @@ public class MainActivity extends Activity {
         pillLp.setMargins(dp(16), 0, dp(14), 0);
         info.addView(gradePill, pillLp);
         info.addView(sizeView);
+        LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        draftLp.setMargins(dp(10), 0, 0, 0);
+        info.addView(draftChip, draftLp);
         View spacer = new View(this);
         info.addView(spacer, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.MATCH_PARENT, 1f));
@@ -423,6 +447,11 @@ public class MainActivity extends Activity {
         pillLp.setMargins(dp(14), 0, dp(12), 0);
         row.addView(gradePill, pillLp);
         row.addView(sizeView);
+        LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        draftLp.setMargins(dp(10), 0, 0, 0);
+        row.addView(draftChip, draftLp);
         col.addView(row);
         LinearLayout.LayoutParams streakLp =
                 new LinearLayout.LayoutParams(
@@ -471,8 +500,12 @@ public class MainActivity extends Activity {
         bottom.addView(hintButton);
         draftButton = bottomButton(IconView.DRAFT, "Draft",
                 "Draft mode: ghost Mates, free and unchecked", v -> {
+            if (boardDone) return; // solved/lost board is final
             draftMode = !draftMode;
+            resetDraftTapSequence();
             updateDraftUi();
+            if (board != null) board.announceForAccessibility(draftMode
+                    ? "Draft mode on" : "Draft mode off");
             persistGameState();
             Toast.makeText(this, draftMode
                     ? "Draft: tap cells to place ghost Mates"
@@ -575,57 +608,299 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** Full-width tappable sheet row; returns the row view. */
-    private TextView menuRow(LinearLayout parent, String text,
-                             View.OnClickListener listener) {
-        TextView t = new TextView(this);
-        t.setText(text);
-        t.setTextSize(16);
-        t.setTextColor(INK);
-        t.setPadding(dp(20), dp(13), dp(20), dp(13));
-        t.setClickable(true);
-        t.setFocusable(true);
-        t.setBackgroundResource(android.R.drawable.list_selector_background);
-        t.setOnClickListener(listener);
-        parent.addView(t, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        return t;
+    /** Rounded Frappé surface, optional 1dp border. */
+    private GradientDrawable rounded(int color, int radiusDp,
+                                     int strokeColor) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(radiusDp));
+        bg.setColor(color);
+        if (strokeColor != 0) bg.setStroke(dp(1), strokeColor);
+        return bg;
+    }
+
+    /** Card surface with a pressed state (ripple-style feedback
+     *  without leaving the Frappé palette). */
+    private StateListDrawable cardBg(int normal, int pressed,
+                                     int radiusDp, int strokeColor) {
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed},
+                rounded(pressed, radiusDp, strokeColor));
+        bg.addState(new int[]{}, rounded(normal, radiusDp, strokeColor));
+        return bg;
     }
 
     /**
-     * Segmented choice row. Tapping a chip applies it immediately and
-     * re-renders the sheet content via refresh (so selection state and
-     * dependent rows stay truthful without closing the sheet).
+     * Designed sheet action: subtle mantle card + border, drawn
+     * icon, title + one-line subtitle, chevron. Clearly tappable,
+     * same language as the top icon buttons and chips (v1.12;
+     * replaces the bare text rows in Captain's screenshots).
      */
-    private void choiceRow(LinearLayout parent, String[] labels, int selected,
-                           final Choice choice) {
+    private LinearLayout actionRow(LinearLayout parent, int icon,
+                                   String title, String subtitle,
+                                   int titleColor,
+                                   View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(16), dp(2), dp(16), dp(2));
-        for (int i = 0; i < labels.length; i++) {
-            final int pos = i;
-            TextView chip = new TextView(this);
-            chip.setText(labels[i]);
-            chip.setTextSize(14);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(6), dp(9), dp(6), dp(9));
-            chip.setClickable(true);
-            chip.setFocusable(true);
-            chip.setContentDescription(labels[i]
-                    + (pos == selected ? ", selected" : ""));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(10));
-            bg.setColor(pos == selected ? 0xFF8CAAEE : SURFACE0);
-            chip.setBackground(bg);
-            chip.setTextColor(pos == selected ? CRUST : INK);
-            if (pos == selected) chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setOnClickListener(v -> choice.onChoice(pos));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            lp.setMargins(dp(3), 0, dp(3), 0);
-            row.addView(chip, lp);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(12), dp(10));
+        row.setMinimumHeight(dp(56));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(cardBg(MANTLE, SURFACE0, 14, SURFACE0));
+        row.setContentDescription(subtitle != null
+                ? title + ". " + subtitle : title);
+        row.setOnClickListener(listener);
+        IconView iv = new IconView(this, icon, null);
+        iv.scale = 0.92f;
+        iv.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(titleColor);
+        t.setSingleLine(true);
+        texts.addView(t);
+        if (subtitle != null) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextSize(13);
+            sub.setTextColor(SUBTEXT);
+            sub.setSingleLine(true);
+            texts.addView(sub);
         }
-        parent.addView(row);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(dp(12), 0, 0, 0);
+        row.addView(texts, textLp);
+        TextView chev = new TextView(this);
+        chev.setText("\u203A");
+        chev.setTextSize(22);
+        chev.setTextColor(SUBTEXT);
+        chev.setPadding(dp(8), 0, dp(2), 0);
+        chev.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(chev);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        parent.addView(row, lp);
+        return row;
+    }
+
+    private LinearLayout actionRow(LinearLayout parent, int icon,
+                                   String title, String subtitle,
+                                   View.OnClickListener listener) {
+        return actionRow(parent, icon, title, subtitle, INK, listener);
+    }
+
+    /** Non-tappable status card (e.g. locked daily): teal border
+     *  and icon, no chevron, so it never reads as a button. */
+    private void statusCard(LinearLayout parent, int icon,
+                            String title, String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setMinimumHeight(dp(56));
+        row.setBackground(rounded(MANTLE, 14, TEAL));
+        row.setContentDescription(title + ". " + subtitle);
+        IconView iv = new IconView(this, icon, null);
+        iv.scale = 0.92f;
+        iv.tint = TEAL;
+        iv.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(INK);
+        t.setSingleLine(true);
+        texts.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText(subtitle);
+        sub.setTextSize(13);
+        sub.setTextColor(SUBTEXT);
+        sub.setSingleLine(true);
+        texts.addView(sub);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(dp(12), 0, 0, 0);
+        row.addView(texts, textLp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        parent.addView(row, lp);
+    }
+
+    /** Non-tappable info row for Help/Stats: icon + title + short
+     *  wrapping explanation, same card language as actions. */
+    private void infoRow(LinearLayout parent, int icon, String title,
+                         String subtitle) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
+        row.setMinimumHeight(dp(56));
+        row.setBackground(rounded(MANTLE, 14, SURFACE0));
+        row.setContentDescription(title + ". " + subtitle);
+        IconView iv = new IconView(this, icon, null);
+        iv.scale = 0.92f;
+        iv.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(INK);
+        t.setSingleLine(true);
+        texts.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText(subtitle);
+        sub.setTextSize(13);
+        sub.setTextColor(SUBTEXT);
+        sub.setLineSpacing(0, 1.15f);
+        texts.addView(sub);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(dp(12), 0, 0, 0);
+        row.addView(texts, textLp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        parent.addView(row, lp);
+    }
+
+    /** One short helper line under a selector (no paragraphs). */
+    private void helperText(LinearLayout parent, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTextColor(SUBTEXT);
+        t.setPadding(dp(20), dp(3), dp(20), dp(2));
+        parent.addView(t);
+    }
+
+    /**
+     * In-sheet Close button (Frappé surface, full width). Replaces
+     * the AlertDialog button bar, whose default theme strip read
+     * as an odd brown/grey bar in Captain's screenshots. Tap
+     * outside / Back still dismiss too.
+     */
+    private void closeFooter(LinearLayout parent,
+                             final AlertDialog[] holder) {
+        TextView close = new TextView(this);
+        close.setText("Close");
+        close.setTextSize(16);
+        close.setTypeface(Typeface.DEFAULT_BOLD);
+        close.setTextColor(INK);
+        close.setGravity(Gravity.CENTER);
+        close.setSingleLine(true);
+        close.setClickable(true);
+        close.setFocusable(true);
+        close.setContentDescription("Close");
+        close.setBackground(cardBg(SURFACE0, SURFACE1, 14, SURFACE1));
+        close.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(50));
+        lp.setMargins(dp(16), dp(18), dp(16), dp(4));
+        parent.addView(close, lp);
+    }
+
+    /** Top-right X for the game menu (footer Close is below). */
+    private void topCloseRow(LinearLayout parent,
+                             final AlertDialog[] holder) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.END);
+        row.setPadding(dp(8), dp(6), dp(8), 0);
+        IconView x = new IconView(this, IconView.CLOSE, null);
+        x.scale = 0.95f;
+        x.setContentDescription("Close");
+        x.setClickable(true);
+        x.setFocusable(true);
+        x.setBackgroundResource(
+                android.R.drawable.list_selector_background);
+        x.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        row.addView(x, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(-20)); // overlap brand padding
+        parent.addView(row, lp);
+    }
+
+    /**
+     * Segmented choice chips (v1.12): single-line labels, one
+     * fixed height, balanced wrap rows when the sheet is too
+     * narrow (UiSpec.chipLayout) — "Expert"/"Master" can no
+     * longer break mid-word or stretch their row. Tapping a chip
+     * applies it immediately via the callback.
+     */
+    private void choiceRow(LinearLayout parent, String[] labels,
+                           int selected, final Choice choice) {
+        int longest = 1;
+        for (String label : labels)
+            longest = Math.max(longest, label.length());
+        float fontScale = getResources().getConfiguration().fontScale;
+        if (fontScale <= 0) fontScale = 1f;
+        // Conservative sheet width estimate (dialog margins +
+        // row padding + chip margins), font-scale adjusted so
+        // large system fonts wrap instead of squeezing.
+        int sheetDp = Math.min(layout.widthDp - 32, 560);
+        int avail = Math.round((sheetDp - 38) / fontScale);
+        UiSpec.ChipLayout cl = UiSpec.chipLayout(avail, labels.length,
+                longest);
+        for (int r = 0; r < cl.rows; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(dp(16), r == 0 ? dp(2) : dp(6), dp(16), dp(2));
+            for (int c = 0; c < cl.columns; c++) {
+                final int pos = r * cl.columns + c;
+                LinearLayout.LayoutParams lp =
+                        new LinearLayout.LayoutParams(0,
+                                dp(cl.chipHeightDp), 1f);
+                lp.setMargins(dp(3), 0, dp(3), 0);
+                if (pos >= labels.length) {
+                    // Spacer keeps last-row chips the same width
+                    // as the rows above (clean grid, no stretch).
+                    row.addView(new View(this), lp);
+                    continue;
+                }
+                TextView chip = new TextView(this);
+                chip.setText(labels[pos]);
+                chip.setTextSize(cl.textSp);
+                chip.setSingleLine(true);
+                chip.setEllipsize(null);
+                chip.setIncludeFontPadding(false);
+                chip.setGravity(Gravity.CENTER);
+                chip.setPadding(dp(4), 0, dp(4), 0);
+                chip.setClickable(true);
+                chip.setFocusable(true);
+                chip.setContentDescription(labels[pos]
+                        + (pos == selected ? ", selected" : ""));
+                chip.setBackground(pos == selected
+                        ? cardBg(BLUE, 0xFFA6C0F5, 12, 0)
+                        : cardBg(SURFACE0, SURFACE1, 12, SURFACE1));
+                chip.setTextColor(pos == selected ? CRUST : INK);
+                if (pos == selected)
+                    chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setOnClickListener(v -> choice.onChoice(pos));
+                row.addView(chip, lp);
+            }
+            parent.addView(row);
+        }
     }
 
     private LinearLayout sheetColumn() {
@@ -639,160 +914,269 @@ public class MainActivity extends Activity {
     private ScrollView sheetScroll(LinearLayout col) {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
+        scroll.setClipToPadding(false);
+        scroll.setFillViewport(true);
         scroll.addView(col);
         return scroll;
     }
 
-    /** Game management: mode, new/restart, size, difficulty, pause, share. */
+    /**
+     * Game menu (v1.12 redesign from Captain's screenshots).
+     * Daily: mode + board actions only — no Restart (daily has no
+     * manual restart, solved or not; solved shows the locked
+     * final-state card) and no grid-size/difficulty sections at
+     * all (Endless-only, hidden rather than disabled so nothing
+     * can disturb the daily slot). Endless: New puzzle / Restart /
+     * Pause action cards, then size + difficulty chips.
+     * No player-facing level numbers anywhere (internal
+     * progression still drives size/difficulty bands + stats).
+     */
     private void showGameSheet() {
         final LinearLayout col = sheetColumn();
         final AlertDialog[] holder = new AlertDialog[1];
-        Runnable[] fill = new Runnable[1];
-        fill[0] = () -> {
-            col.removeAllViews();
-            String head = dailyMode
-                    ? "Daily · " + dailyDateInt / 10000 + "-"
-                      + String.format(java.util.Locale.US, "%02d-%02d",
-                            dailyDateInt / 100 % 100, dailyDateInt % 100)
-                      + " · streak " + effectiveDailyStreak()
-                    : "Endless · level " + level + " · solved " + completed;
-            col.addView(brandHeader(head));
+        topCloseRow(col, holder);
+        String head = dailyMode
+                ? "Daily \u00B7 " + dailyDateInt / 10000 + "-"
+                  + String.format(java.util.Locale.US, "%02d-%02d",
+                        dailyDateInt / 100 % 100, dailyDateInt % 100)
+                  + " \u00B7 streak " + effectiveDailyStreak()
+                : "Endless \u00B7 solved " + completed;
+        col.addView(brandHeader(head));
 
-            col.addView(sectionLabel("MODE"));
-            choiceRow(col, new String[]{"Daily", "Endless"},
-                    dailyMode ? 0 : 1, pos -> {
-                        if (pos == 0 && !dailyMode) {
-                            if (holder[0] != null) holder[0].dismiss();
-                            loadDaily(false);
-                        } else if (pos == 1 && dailyMode) {
-                            if (holder[0] != null) holder[0].dismiss();
-                            loadLevel(level, false);
-                        }
+        col.addView(sectionLabel("MODE"));
+        choiceRow(col, new String[]{"Daily", "Endless"},
+                dailyMode ? 0 : 1, pos -> {
+                    if (pos == 0 && !dailyMode) {
+                        if (holder[0] != null) holder[0].dismiss();
+                        loadDaily(false);
+                    } else if (pos == 1 && dailyMode) {
+                        if (holder[0] != null) holder[0].dismiss();
+                        loadLevel(level, false);
+                    }
+                });
+
+        col.addView(sectionLabel("BOARD"));
+        if (dailyMode && boardSolved) {
+            statusCard(col, IconView.LOCK, "Daily solved \u2014 locked",
+                    "Final board until tomorrow \u00B7 streak "
+                    + effectiveDailyStreak());
+        }
+        if (!dailyMode) {
+            actionRow(col, IconView.PLUS, "New puzzle",
+                    "Deal a fresh board", v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        loadLevel(level + 1);
                     });
-
-            col.addView(sectionLabel("BOARD"));
-            if (!dailyMode) {
-                menuRow(col, "New puzzle  (level " + (level + 1) + ")", v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    loadLevel(level + 1);
-                });
-            }
             if (GameState.manualRestartAvailable(dailyMode)) {
-                menuRow(col, "Restart this board", v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    restart();
-                });
-            } else if (boardSolved) {
-                col.addView(sheetText("Daily solved — locked until "
-                        + "tomorrow. No replay today, Captain."));
-            } else {
-                col.addView(sheetText("Daily boards can't be restarted "
-                        + "— one board for the whole day, Captain."));
+                actionRow(col, IconView.RESTART, "Restart this board",
+                        "Same board \u00B7 hearts refilled", v -> {
+                            if (holder[0] != null) holder[0].dismiss();
+                            restart();
+                        });
             }
-            if (!boardDone) {
-                menuRow(col, manualPaused ? "Resume" : "Pause", v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    setManualPaused(!manualPaused);
-                });
-            }
-            if (puzzle != null && boardSolved) {
-                menuRow(col, "View result", v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    showCompletion();
-                });
-                menuRow(col, "Share result", v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    shareResult(shareText(attempt.isClean()));
-                });
-            }
+        }
+        if (!boardDone) {
+            actionRow(col,
+                    manualPaused ? IconView.PLAY : IconView.PAUSE,
+                    manualPaused ? "Resume" : "Pause",
+                    manualPaused ? "Back to the board"
+                            : "Clock holds \u00B7 board hidden", v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        setManualPaused(!manualPaused);
+                    });
+        }
+        if (puzzle != null && boardSolved) {
+            actionRow(col, IconView.STATS, "View result",
+                    "Time, hearts & streak", v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        showCompletion();
+                    });
+            actionRow(col, IconView.SHARE, "Share result",
+                    "Copy or send your result", v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        shareResult(shareText(attempt.isClean()));
+                    });
+        }
 
-            col.addView(sectionLabel("GRID SIZE  (endless)"));
+        if (!dailyMode) {
+            col.addView(sectionLabel("GRID SIZE"));
             int curSize = puzzle != null ? puzzle.n
                     : Puzzle.sizeForLevel(level);
-            choiceRow(col, new String[]{"5×5", "6×6", "7×7", "8×8", "9×9"},
+            choiceRow(col,
+                    new String[]{"5\u00D75", "6\u00D76", "7\u00D77",
+                            "8\u00D78", "9\u00D79"},
                     curSize - 5, pos -> {
                         int size = pos + 5;
-                        if (!dailyMode && size == curSize) return;
+                        if (size == curSize) return;
                         if (holder[0] != null) holder[0].dismiss();
-                        // Size bands are level bands (existing semantics):
-                        // jump to the first level of that size.
+                        // Size bands are internal progression bands
+                        // (existing semantics): jump to the first
+                        // board of that size. Daily slot untouched.
                         loadLevel(UiSpec.firstLevelForSize(size));
                     });
-            col.addView(sheetText("Daily is always 7×7. Choosing a size "
-                    + "jumps to its first endless level."));
+            helperText(col, "Jumps to that size's first board.");
 
-            col.addView(sectionLabel("DIFFICULTY  (endless)"));
+            col.addView(sectionLabel("DIFFICULTY"));
             choiceRow(col,
-                    new String[]{"Any", "Easy", "Med", "Hard", "Expert", "Master"},
+                    new String[]{"Any", "Easy", "Med", "Hard",
+                            "Expert", "Master"},
                     diffPref, pos -> {
                         if (pos == diffPref) return;
                         diffPref = pos;
                         save();
-                        if (dailyMode) { fill[0].run(); return; }
                         if (holder[0] != null) holder[0].dismiss();
                         Toast.makeText(this, "Difficulty: "
-                                + new String[]{"Any", "Easy", "Medium", "Hard",
-                                        "Expert", "Master"}[pos]
-                                + " — dealing a matching board",
+                                + new String[]{"Any", "Easy", "Medium",
+                                        "Hard", "Expert", "Master"}[pos]
+                                + " \u2014 dealing a matching board",
                                 Toast.LENGTH_SHORT).show();
                         loadLevel(level);
                     });
-            col.addView(sheetText("Changing difficulty deals a new board "
-                    + "for the level. The daily board is fixed by date."));
-        };
-        fill[0].run();
+            helperText(col, "Deals a new board at this size.");
+        }
+        closeFooter(col, holder);
         holder[0] = showPausedDialog(new AlertDialog.Builder(this)
-                .setView(sheetScroll(col))
-                .setPositiveButton("Close", null));
+                .setView(sheetScroll(col)));
     }
 
-    /** Instructions overlay; tap outside or Close dismisses. */
+    /**
+     * Help sheet (v1.12 redesign): structured, scannable, visual —
+     * mini-board diagram, gesture/hearts/tools icon rows and grade
+     * pills instead of the old wall of text. Short copy only;
+     * every row references the actual in-app element it explains.
+     */
     private void showHelp() {
-        LinearLayout col = sheetColumn();
-        col.addView(brandHeader("One Mate per row, column & colour region"));
-        col.addView(sheetText(
-                "Place exactly one Mate in every row, every column and "
-                + "every colour region. No two Mates may touch — not even "
-                + "diagonally.\n\n"
-                + "Tap a square: ✕ mark (tap again to clear)\n"
-                + "Double-tap or long-press: place a Mate\n"
-                + "Drag: paint ✕ marks; drag starting on an ✕ to erase ✕ marks\n"
-                + "Placing a Mate automatically ✕-marks its row, column, "
-                + "colour region and touching squares. Those auto-✕ marks "
-                + "vanish if the Mate is removed; your own ✕ marks stay.\n\n"
-                + "A wrong Mate costs a heart. Lose all three and the "
-                + "board restarts, hearts refilled — retrying is always "
-                + "free, and your daily streak survives. Once you solve "
-                + "the daily it locks until tomorrow: no replay that day. "
-                + "Leaving the app keeps your exact board, marks, hearts "
-                + "and clock for when you return.\n\n"
-                + "Hint (light bulb) glows a square where a Mate belongs "
-                + "and costs 1 heart; re-tapping the same glowing hint is "
-                + "free, and hints are free in Zen mode. Spending your "
-                + "last heart on a hint restarts the board with the hint "
-                + "already showing.\n\n"
-                + "Draft (pencil) places ghost Mates to test a line of "
-                + "reasoning: free, never checked, never counts toward "
-                + "winning. Their eliminations preview faintly. Long-press "
-                + "Draft, or use Clear when it appears, to wipe ghosts.\n\n"
-                + "Grades describe the hardest technique the board needs:\n"
-                + "Easy — forced singles\n"
-                + "Medium — + pointing / locking\n"
-                + "Hard — + subsets only, no lookahead\n"
-                + "Expert — arc consistency / one-step lookahead\n"
-                + "Master — deep multi-step contradiction\n\n"
-                + "The clock only runs while you're actually playing this "
-                + "board — it pauses for sheets, dialogs and backgrounding. "
-                + "Tap the timer to pause. Timer behaviour (soft par / "
-                + "hard limit / strike) lives in Settings."));
-        showPausedDialog(new AlertDialog.Builder(this)
-                .setView(sheetScroll(col))
-                .setPositiveButton("Close", null));
+        final LinearLayout col = sheetColumn();
+        final AlertDialog[] holder = new AlertDialog[1];
+        topCloseRow(col, holder);
+        col.addView(brandHeader("How to play"));
+
+        col.addView(sectionLabel("THE GOAL"));
+        LinearLayout diagramCard = new LinearLayout(this);
+        diagramCard.setOrientation(LinearLayout.VERTICAL);
+        diagramCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        diagramCard.setPadding(dp(16), dp(14), dp(16), dp(10));
+        diagramCard.setBackground(rounded(MANTLE, 14, SURFACE0));
+        HelpDiagramView diagram = new HelpDiagramView(this);
+        diagram.setContentDescription("Example board: one Mate placed, "
+                + "faint X marks on its row, column, colour region and "
+                + "touching squares, one bold manual X, one draft ghost");
+        int diagramDp = Math.min(240, Math.max(180,
+                layout.widthDp - 120));
+        diagramCard.addView(diagram, new LinearLayout.LayoutParams(
+                dp(diagramDp), dp(diagramDp)));
+        TextView caption = new TextView(this);
+        caption.setText("One Mate per row, column & colour. "
+                + "Mates never touch \u2014 not even diagonally.");
+        caption.setTextSize(14);
+        caption.setTypeface(Typeface.DEFAULT_BOLD);
+        caption.setTextColor(INK);
+        caption.setGravity(Gravity.CENTER);
+        caption.setPadding(0, dp(10), 0, dp(2));
+        diagramCard.addView(caption);
+        TextView legend = new TextView(this);
+        legend.setText("Faint \u2715 = auto-eliminated by the Mate \u00B7 "
+                + "bold \u2715 = your mark \u00B7 faded Mate = draft ghost");
+        legend.setTextSize(12);
+        legend.setTextColor(SUBTEXT);
+        legend.setGravity(Gravity.CENTER);
+        diagramCard.addView(legend);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardLp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        col.addView(diagramCard, cardLp);
+
+        col.addView(sectionLabel("GESTURES"));
+        infoRow(col, IconView.TAP, "Tap \u2014 \u2715 mark",
+                "Tap again to clear it. Your marks stay until you "
+                + "remove them.");
+        infoRow(col, IconView.CHECK, "Double-tap / long-press \u2014 Mate",
+                "Place a Mate. Its row, column, colour and touching "
+                + "squares auto-\u2715; removing it clears those.");
+        infoRow(col, IconView.DRAG, "Drag \u2014 paint / erase \u2715",
+                "Drag paints \u2715 marks. Start the drag on an \u2715 "
+                + "to erase instead.");
+
+        col.addView(sectionLabel("HEARTS & THE DAILY"));
+        infoRow(col, IconView.HEART, "Three hearts",
+                "A wrong Mate costs one. Lose all three and the board "
+                + "restarts, hearts refilled \u2014 your streak survives.");
+        infoRow(col, IconView.LOCK, "Daily locks once solved",
+                "The solved daily is final until tomorrow: no restart, "
+                + "no replay. View or share the result from the menu.");
+        infoRow(col, IconView.FLAME, "Streaks",
+                "Flame by the board: daily streak in Daily, solve "
+                + "streak in Endless.");
+
+        col.addView(sectionLabel("TOOLS"));
+        infoRow(col, IconView.HINT, "Hint \u2014 costs 1 heart",
+                "Glows a square where a Mate belongs. Re-tapping the "
+                + "same hint is free; free in Zen mode. Last heart? "
+                + "It restarts the board with the hint showing.");
+        infoRow(col, IconView.DRAFT, "Draft \u2014 ghost Mates",
+                "Lavender frame + DRAFT chip mean Draft is on. Ghosts "
+                + "are free, never checked, never count toward "
+                + "winning. Double-tap a ghost to commit it as a real "
+                + "Mate and leave Draft (Settings toggle, default on); "
+                + "double-tap elsewhere just leaves Draft. "
+                + "Long-press Draft to clear ghosts.");
+        infoRow(col, IconView.UNDO, "Undo",
+                "Steps back one move, hearts included.");
+
+        col.addView(sectionLabel("GRADES"));
+        helperText(col, "The hardest technique the board needs:");
+        String[][] grades = {
+                {"Easy", "forced singles"},
+                {"Medium", "+ pointing / locking"},
+                {"Hard", "+ subsets, no lookahead"},
+                {"Expert", "arc consistency / one-step lookahead"},
+                {"Master", "deep multi-step contradiction"},
+        };
+        for (int g = 1; g <= 5; g++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(3), dp(16), dp(3));
+            TextView pill = new TextView(this);
+            pill.setText(grades[g - 1][0]);
+            pill.setTextSize(12);
+            pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setTextColor(CRUST);
+            pill.setGravity(Gravity.CENTER);
+            pill.setSingleLine(true);
+            pill.setBackground(rounded(gradeColor(g), 10, 0));
+            row.addView(pill, new LinearLayout.LayoutParams(
+                    dp(76), dp(28)));
+            TextView desc = new TextView(this);
+            desc.setText(grades[g - 1][1]);
+            desc.setTextSize(14);
+            desc.setTextColor(INK);
+            desc.setSingleLine(true);
+            LinearLayout.LayoutParams descLp =
+                    new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            descLp.setMargins(dp(12), 0, 0, 0);
+            row.addView(desc, descLp);
+            col.addView(row);
+        }
+
+        col.addView(sectionLabel("THE CLOCK"));
+        infoRow(col, IconView.CLOCK, "Counts down to par",
+                "The clock shows time left to par (then + over par); "
+                + "the result sheet shows your elapsed time. Pauses "
+                + "for sheets, dialogs and backgrounding. Tap the "
+                + "timer to pause; behaviour (soft par / hard limit / "
+                + "strike) lives in Settings. Leaving the app keeps "
+                + "your exact board, marks, hearts and clock.");
+        closeFooter(col, holder);
+        holder[0] = showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col)));
     }
 
     /** Settings: zen, timer mode, draft availability, reset stats. */
     private void showSettings() {
         final LinearLayout col = sheetColumn();
+        final AlertDialog[] holder = new AlertDialog[1];
         Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             col.removeAllViews();
@@ -807,7 +1191,7 @@ public class MainActivity extends Activity {
                 updateStatus();
                 fill[0].run();
             });
-            col.addView(sheetText("No hearts, free hints, no timer pressure."));
+            helperText(col, "No hearts, free hints, no timer pressure.");
 
             col.addView(sectionLabel("TIMER"));
             choiceRow(col, new String[]{"Soft par", "Hard limit", "Strike"},
@@ -818,9 +1202,8 @@ public class MainActivity extends Activity {
                         updateStatus(); // mode change preserves the clock
                         fill[0].run();
                     });
-            col.addView(sheetText("Soft par: passing par just notes it. "
-                    + "Hard limit: timeout restarts the board. Strike: "
-                    + "timeout costs a heart and the clock resets."));
+            helperText(col, "Soft par just notes it \u00B7 Hard limit "
+                    + "restarts \u00B7 Strike costs a heart.");
 
             col.addView(sectionLabel("DRAFT MODE"));
             choiceRow(col, new String[]{"Off", "On"}, draftEnabled ? 1 : 0,
@@ -834,19 +1217,27 @@ public class MainActivity extends Activity {
                         updateDraftUi();
                         fill[0].run();
                     });
-            col.addView(sheetText("Allow ghost-Mate drafting on the board."));
+            helperText(col, "Allow ghost-Mate drafting on the board.");
+            col.addView(sectionLabel("DOUBLE-TAP EXITS DRAFT"));
+            choiceRow(col, new String[]{"Off", "On"},
+                    doubleTapDraftExit ? 1 : 0, pos -> {
+                        doubleTapDraftExit = pos == 1;
+                        save();
+                        fill[0].run();
+                    });
+            helperText(col, "In Draft, double-tap a ghost to commit "
+                    + "it as a real Mate and leave Draft. Double-tap "
+                    + "elsewhere just leaves Draft.");
 
             col.addView(sectionLabel("STATS"));
-            TextView reset = menuRow(col, "Reset stats…",
-                    v -> confirmResetStats());
-            reset.setTextColor(0xFFFF8A8A);
-            col.addView(sheetText("Wipes stats only; level, current board "
-                    + "and preferences are kept."));
+            actionRow(col, IconView.TRASH, "Reset stats\u2026",
+                    "Wipes stats only \u00B7 board & settings kept",
+                    0xFFFF8A8A, v -> confirmResetStats());
+            closeFooter(col, holder);
         };
         fill[0].run();
-        showPausedDialog(new AlertDialog.Builder(this)
-                .setView(sheetScroll(col))
-                .setPositiveButton("Close", null));
+        holder[0] = showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col)));
     }
 
     /** Manual pause: clock holds, board hides behind a paused veil. */
@@ -943,12 +1334,20 @@ public class MainActivity extends Activity {
         dialogDepth++;
         timer.pause(System.currentTimeMillis());
         AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null)
+            dialog.getWindow().setBackgroundDrawable(rounded(BG, 18, 0));
         dialog.setOnDismissListener(d -> {
             dialogDepth = Math.max(0, dialogDepth - 1);
             if (dialogDepth == 0 && activityResumed && !boardDone && !manualPaused)
                 timer.resume(System.currentTimeMillis());
         });
         dialog.show();
+        // Confirm dialogs keep their buttons, in palette colours.
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE,
+                AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+            Button b = dialog.getButton(which);
+            if (b != null) b.setTextColor(BLUE);
+        }
         return dialog;
     }
 
@@ -1196,7 +1595,7 @@ public class MainActivity extends Activity {
      *  solved + today pending = still alive. */
     private int effectiveDailyStreak() {
         return GameState.effectiveDailyStreak(
-                effectiveDailyStreak(),
+                prefs.getInt("dailyStreak", 0),
                 prefs.getInt("lastDailyDone", 0),
                 todayInt(), yesterdayInt());
     }
@@ -1256,11 +1655,7 @@ public class MainActivity extends Activity {
                 updateStatus();
                 updateDraftUi();
                 board.invalidate();
-                if (boardSolved) {
-                    Toast.makeText(this, "📅 Daily solved — locked until "
-                            + "tomorrow. View result in the game menu ⚓",
-                            Toast.LENGTH_LONG).show();
-                } else if (boardDone) {
+                if (boardDone && !boardSolved) {
                     lose();
                 }
             });
@@ -1401,8 +1796,19 @@ public class MainActivity extends Activity {
         if (draftButton != null) {
             draftButton.setVisibility(draftEnabled ? View.VISIBLE : View.GONE);
             draftButton.active = draftMode;
+            draftButton.setContentDescription(draftMode
+                    ? "Draft mode on. Tap to turn Draft off."
+                    : "Draft mode off. Tap to turn Draft on: "
+                            + "ghost Mates, free and unchecked.");
             draftButton.invalidate();
         }
+        if (draftChip != null)
+            draftChip.setVisibility(draftMode && draftEnabled
+                    ? View.VISIBLE : View.GONE);
+        if (board != null)
+            board.setContentDescription(draftMode && draftEnabled
+                    ? "Matedoku board, Draft mode on"
+                    : "Matedoku board");
         refreshClearDrafts();
         updateStatus();
         if (board != null) board.invalidate();
@@ -1422,22 +1828,99 @@ public class MainActivity extends Activity {
                 draftEnabled && hasDrafts() ? View.VISIBLE : View.GONE);
     }
 
-    /** Tap in Draft mode: place/remove a ghost Mate. Free, never checked. */
-    void toggleDraft(int r, int c) {
-        if (puzzle == null || !draftEnabled || boardDone) return;
-        if (isAutoX(r, c)) return; // eliminated by a placed Mate
-        if (state[r][c] == Eliminations.DRAFT) { pushUndo(); state[r][c] = Eliminations.EMPTY; }
-        else if (state[r][c] == Eliminations.EMPTY) {
-            pushUndo(); state[r][c] = Eliminations.DRAFT; attempt.drafts++; attempt.actions++;
-        }
-        else return; // real Mate / X marks are not draftable
+    /** Tap in Draft mode: place/remove a ghost Mate. Free, never
+     *  checked. Returns true if the cell changed. */
+    boolean toggleDraft(int r, int c) {
+        if (puzzle == null || !draftEnabled || boardDone) return false;
+        if (isAutoX(r, c)) return false; // eliminated by a placed Mate
+        if (state[r][c] == Eliminations.DRAFT) {
+            pushUndo(); state[r][c] = Eliminations.EMPTY;
+        } else if (state[r][c] == Eliminations.EMPTY) {
+            pushUndo(); state[r][c] = Eliminations.DRAFT;
+            attempt.drafts++; attempt.actions++;
+        } else return false; // real Mate / X marks are not draftable
         saveDrafts();
         refreshClearDrafts();
         board.invalidate();
         persistGameState();
+        return true;
+    }
+
+    // Double-tap-exits-Draft sequence state (v1.12). The first tap
+    // toggles the ghost immediately (no latency); if a second tap
+    // on the same cell lands inside the window, the first toggle
+    // is reverted exactly (cell, undo entry, counters) and the
+    // double-tap action runs on the pre-sequence state — so
+    // double-tapping a ghost commits it, double-tapping elsewhere
+    // just exits Draft with no mark left behind.
+    private int lastDraftTapR = -1, lastDraftTapC = -1;
+    private int lastDraftPreState, lastDraftCounters;
+    private boolean lastDraftChanged;
+    private long lastDraftTapTime;
+
+    private void resetDraftTapSequence() {
+        lastDraftTapR = lastDraftTapC = -1;
+        lastDraftChanged = false;
+    }
+
+    void draftTap(int r, int c) {
+        if (puzzle == null || !draftEnabled || boardDone) return;
+        long now = System.currentTimeMillis();
+        boolean secondTap = doubleTapDraftExit
+                && r == lastDraftTapR && c == lastDraftTapC
+                && now - lastDraftTapTime < 350;
+        if (!secondTap) {
+            lastDraftTapR = r; lastDraftTapC = c;
+            lastDraftTapTime = now;
+            lastDraftPreState = state[r][c];
+            lastDraftCounters = attempt.drafts;
+            lastDraftChanged = toggleDraft(r, c);
+            return;
+        }
+        int preState = lastDraftPreState;
+        if (lastDraftChanged) {
+            if (!undoStack.isEmpty()) undoStack.pop();
+            state[r][c] = preState;
+            if (attempt.drafts > lastDraftCounters) {
+                attempt.drafts--; attempt.actions--;
+            }
+        }
+        resetDraftTapSequence();
+        int action = DragStroke.doubleTapAction(true,
+                doubleTapDraftExit, preState);
+        draftMode = false;
+        if (action == DragStroke.DT_COMMIT_GHOST && !isAutoX(r, c)) {
+            // Commit: one undo snapshot restores the ghost board.
+            pushUndo();
+            for (int i = 0; i < state.length; i++)
+                for (int j = 0; j < state[i].length; j++)
+                    if (state[i][j] == Eliminations.DRAFT)
+                        state[i][j] = Eliminations.EMPTY;
+            saveDraftsCleared();
+            refreshClearDrafts();
+            updateDraftUi();
+            applyMateToggle(r, c); // normal heart/win rules
+            if (board != null) board.announceForAccessibility(
+                    "Ghost committed as a Mate. Draft mode off.");
+        } else {
+            if (action == DragStroke.DT_COMMIT_GHOST)
+                Toast.makeText(this, "That square is eliminated "
+                        + "\u2014 ghost kept, Draft off",
+                        Toast.LENGTH_SHORT).show();
+            else Toast.makeText(this, "Draft off",
+                    Toast.LENGTH_SHORT).show();
+            saveDrafts();
+            refreshClearDrafts();
+            updateDraftUi();
+            board.invalidate();
+            persistGameState();
+            if (board != null) board.announceForAccessibility(
+                    "Draft mode off");
+        }
     }
 
     private void clearDrafts(boolean toast) {
+        if (boardDone) return; // finished board is final (daily lock)
         if (state == null) { saveDraftsCleared(); return; }
         boolean any = hasDrafts();
         if (any) {
@@ -1494,6 +1977,13 @@ public class MainActivity extends Activity {
     void updateStatus() {
         if (timerView == null) return;
         timerView.setText(timerText());
+        timerView.setContentDescription(zen
+                ? "Timer off in Zen mode. Tap to pause or resume."
+                : timer.overtime
+                        ? fmtTime(timer.elapsedMs - timer.parMs)
+                                + " over par. Tap to pause or resume."
+                        : fmtTime(Math.max(0, timer.remainingMs))
+                                + " left to par. Tap to pause or resume.");
         boolean low = !zen && puzzle != null && !manualPaused
                 && (timer.overtime || timer.remainingMs < 30000);
         timerView.setTextColor(low ? 0xFFE78284 : INK); // Frappé red when low
@@ -1517,14 +2007,14 @@ public class MainActivity extends Activity {
         streakView.setText(String.valueOf(streak));
         String streakDesc = dailyMode
                 ? "Daily streak " + streak
-                : "Solve streak " + streak + ", endless level " + level;
+                : "Solve streak " + streak;
         streakView.setContentDescription(streakDesc);
         if (streakBox != null) streakBox.setContentDescription(streakDesc);
         if (gameButton != null) {
             gameButton.modeText = dailyMode ? "Daily" : "Endless";
             gameButton.setContentDescription(dailyMode
                     ? "Game menu, daily puzzle"
-                    : "Game menu, endless level " + level);
+                    : "Game menu, endless puzzle");
             gameButton.invalidate();
         }
 
@@ -1575,14 +2065,21 @@ public class MainActivity extends Activity {
         // ignore placement attempts there instead of costing a heart
         // for an accidental double-tap/long-press.
         if (isAutoX(r, c)) return;
+        if (state[r][c] == Eliminations.WRONG_X) return;
+        pushUndo();
+        applyMateToggle(r, c);
+    }
+
+    /** Mate placement/removal with the undo snapshot already
+     *  pushed by the caller (double-tap ghost commit pushes one
+     *  snapshot for clear-drafts + placement together). */
+    private void applyMateToggle(int r, int c) {
         if (state[r][c] == Eliminations.MATE) {
-            pushUndo();
             state[r][c] = Eliminations.EMPTY;
             catsPlaced--;
         } else if (state[r][c] == Eliminations.WRONG_X) {
             return; // permanent red X this attempt
         } else {
-            pushUndo();
             if (puzzle.solutionCol[r] == c) {
                 state[r][c] = Eliminations.MATE;
                 catsPlaced++;
@@ -1596,10 +2093,12 @@ public class MainActivity extends Activity {
                     hearts--;
                     attempt.heartsLost++;
                     if (hearts <= 0) { lose(); }
-                    else Toast.makeText(this, "No Mate there! " + hearts + " ❤️ left",
+                    else Toast.makeText(this, "No Mate there! " + hearts
+                            + " \u2764\uFE0F left",
                             Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(this, "No Mate there ⚓", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "No Mate there \u2693",
+                            Toast.LENGTH_SHORT).show();
                 }
             }
         }
@@ -1676,19 +2175,20 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setTextSize(15);
         b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(6), dp(12), dp(6), dp(12));
+        b.setSingleLine(true);
+        b.setIncludeFontPadding(false);
+        b.setPadding(dp(6), 0, dp(6), 0);
         b.setClickable(true);
         b.setFocusable(true);
         b.setContentDescription(label);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(primary ? 0xFF8CAAEE : SURFACE0);
-        b.setBackground(bg);
+        b.setBackground(primary
+                ? cardBg(BLUE, 0xFFA6C0F5, 14, 0)
+                : cardBg(SURFACE0, SURFACE1, 14, SURFACE1));
         b.setTextColor(primary ? CRUST : INK);
         if (primary) b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setOnClickListener(listener);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                0, dp(52), 1f);
         lp.setMargins(dp(4), 0, dp(4), 0);
         b.setLayoutParams(lp);
         return b;
@@ -1709,12 +2209,12 @@ public class MainActivity extends Activity {
                 ? "Daily · " + dailyDateInt / 10000 + "-"
                   + String.format(java.util.Locale.US, "%02d-%02d",
                         dailyDateInt / 100 % 100, dailyDateInt % 100)
-                : "Endless · Level " + level + " · "
+                : "Endless · "
                   + puzzle.n + "×" + puzzle.n;
         col.addView(brandHeader(head));
 
         TextView headline = new TextView(this);
-        headline.setText(dailyMode ? "Daily solved!" : "Level solved!");
+        headline.setText(dailyMode ? "Daily solved!" : "Solved!");
         headline.setTextSize(26);
         headline.setTypeface(Typeface.DEFAULT_BOLD);
         headline.setTextColor(INK);
@@ -1745,9 +2245,33 @@ public class MainActivity extends Activity {
         pillRow.addView(pill);
         col.addView(pillRow);
 
+        // Big elapsed time. The info-bar clock counts DOWN to par,
+        // so spell out both numbers here: elapsed 1:48 with par
+        // 5:30 is the same state as 3:42 left on the board clock.
+        long elapsed = timer.elapsedMs, par = Math.max(1, timer.parMs);
+        TextView bigTime = new TextView(this);
+        bigTime.setText(fmtTime(elapsed));
+        bigTime.setTextSize(44);
+        bigTime.setTypeface(Typeface.DEFAULT_BOLD);
+        bigTime.setTextColor(INK);
+        bigTime.setGravity(Gravity.CENTER);
+        bigTime.setIncludeFontPadding(false);
+        bigTime.setPadding(0, dp(10), 0, 0);
+        col.addView(bigTime);
+        TextView deltaText = new TextView(this);
+        deltaText.setText(elapsed <= par
+                ? fmtTime(par - elapsed) + " left under par \u00B7 par "
+                        + fmtTime(par)
+                : fmtTime(elapsed - par) + " over par \u00B7 par "
+                        + fmtTime(par));
+        deltaText.setTextSize(14);
+        deltaText.setTextColor(elapsed <= par ? 0xFFA6D189 : 0xFFEF9F76);
+        deltaText.setGravity(Gravity.CENTER);
+        deltaText.setPadding(0, dp(2), 0, dp(4));
+        col.addView(deltaText);
+
         // time vs par bar
         col.addView(sectionLabel("TIME VS PAR"));
-        long elapsed = timer.elapsedMs, par = Math.max(1, timer.parMs);
         LinearLayout bar = new LinearLayout(this);
         GradientDrawable barBg = new GradientDrawable();
         barBg.setCornerRadius(dp(7));
@@ -1768,70 +2292,31 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         barLp.setMargins(dp(20), dp(2), dp(20), dp(4));
         col.addView(bar, barLp);
-        String delta = elapsed <= par
-                ? "under par by " + fmtTime(par - elapsed)
-                : "over par by " + fmtTime(elapsed - par);
-        col.addView(resultRow(fmtTime(elapsed) + "  ·  " + delta,
+        col.addView(resultRow("Elapsed " + fmtTime(elapsed),
                 "par " + fmtTime(par)));
 
-        // hearts + hints + clean
-        LinearLayout marks = new LinearLayout(this);
-        marks.setGravity(Gravity.CENTER_VERTICAL);
-        marks.setPadding(dp(20), dp(8), dp(20), dp(2));
-        HeartsView heartsView2 = new HeartsView(this);
-        heartsView2.scale = layout.unit;
-        heartsView2.hearts = hearts;
-        heartsView2.zen = zen;
-        marks.addView(heartsView2, new LinearLayout.LayoutParams(
-                dp(layout.heartsWidthDp), dp(30)));
-        TextView hints = new TextView(this);
-        hints.setText("💡 Hints " + attempt.hints
-                + (clean ? "   ✨ Clean" : ""));
-        hints.setTextSize(15);
-        hints.setTextColor(INK);
-        LinearLayout.LayoutParams hintsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        hintsLp.setMargins(dp(16), 0, 0, 0);
-        marks.addView(hints, hintsLp);
-        col.addView(marks);
-
-        // flame streak
+        // headline cards: hearts / hints / streak / solved total
         int streak = dailyMode ? effectiveDailyStreak()
                 : stats.currentStreak;
-        LinearLayout streakRow = new LinearLayout(this);
-        streakRow.setGravity(Gravity.CENTER_VERTICAL);
-        streakRow.setPadding(dp(20), dp(4), dp(20), dp(4));
-        IconView flame = new IconView(this, IconView.FLAME, null);
-        flame.scale = layout.unit * 0.92f;
-        flame.setImportantForAccessibility(
-                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        streakRow.addView(flame, new LinearLayout.LayoutParams(
-                dp(Math.round(24 * layout.unit)),
-                dp(Math.round(30 * layout.unit))));
-        TextView streakText = new TextView(this);
-        streakText.setText("  " + streak + (dailyMode
-                ? " day daily streak" : " solve streak"));
-        streakText.setTextSize(16);
-        streakText.setTypeface(Typeface.DEFAULT_BOLD);
-        streakText.setTextColor(INK);
-        streakRow.addView(streakText);
-        col.addView(streakRow);
-
-        col.addView(sectionLabel("LOGBOOK"));
-        col.addView(resultRow("Solved total",
-                String.valueOf(stats.totalSolved())));
-        col.addView(resultRow("Solve streak",
-                stats.currentStreak + "  ·  best " + stats.bestStreak));
-        if (dailyMode) {
-            col.addView(resultRow("Daily streak",
-                    effectiveDailyStreak() + "  ·  best "
-                    + prefs.getInt("dailyBestStreak", 0)));
-            col.addView(resultRow("Next daily", "tomorrow — locked today"));
-        } else {
-            col.addView(resultRow("Hearts lost",
-                    String.valueOf(attempt.heartsLost)));
-        }
+        statCardRow(col,
+                statCard(IconView.HEART, 0xFFE78284,
+                        zen ? "\u221E" : hearts + "/3", "HEARTS LEFT",
+                        attempt.heartsLost + " lost"),
+                statCard(IconView.HINT, YELLOW,
+                        String.valueOf(attempt.hints), "HINTS",
+                        clean ? "clean solve \u2728" : "this board"));
+        statCardRow(col,
+                statCard(IconView.FLAME, 0xFFEF9F76,
+                        String.valueOf(streak),
+                        dailyMode ? "DAILY STREAK" : "SOLVE STREAK",
+                        "best " + (dailyMode
+                                ? prefs.getInt("dailyBestStreak", 0)
+                                : stats.bestStreak)),
+                statCard(IconView.STATS, 0,
+                        String.valueOf(stats.totalSolved()),
+                        "SOLVED TOTAL",
+                        dailyMode ? "next daily tomorrow"
+                                : "keep going, Captain"));
 
         final AlertDialog[] holder = new AlertDialog[1];
         LinearLayout actions = new LinearLayout(this);
@@ -1853,7 +2338,7 @@ public class MainActivity extends Activity {
             actions.addView(completionButton("Done", false, v -> {
                 if (holder[0] != null) holder[0].dismiss();
             }));
-            actions.addView(completionButton("Next level", true, v -> {
+            actions.addView(completionButton("New puzzle", true, v -> {
                 if (holder[0] != null) holder[0].dismiss();
                 loadLevel(level + 1);
             }));
@@ -1911,7 +2396,7 @@ public class MainActivity extends Activity {
                         + "• Aggregates, mastery, and time-vs-par\n"
                         + "• Solve and daily streaks\n"
                         + "• Milestones and solved totals\n\n"
-                        + "Kept: endless level " + level + ", the current board, "
+                        + "Kept: the current board, your progress, "
                         + "and all settings/preferences.\n\n"
                         + "This cannot be undone.")
                 .setNegativeButton("Cancel", null)
@@ -1964,127 +2449,375 @@ public class MainActivity extends Activity {
                 java.util.Locale.US).format(new java.util.Date(ts));
     }
 
+    /** Headline stat card: icon, big value, label, small sub. */
+    private LinearLayout statCard(int icon, int tint, String value,
+                                  String label, String sub) {
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setMinimumHeight(dp(76));
+        card.setBackground(rounded(MANTLE, 14, SURFACE0));
+        card.setContentDescription(label + ": " + value + ", " + sub);
+        IconView iv = new IconView(this, icon, null);
+        iv.scale = 0.95f;
+        if (tint != 0) iv.tint = tint;
+        iv.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(iv, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextSize(23);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTextColor(INK);
+        v.setSingleLine(true);
+        v.setIncludeFontPadding(false);
+        texts.addView(v);
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(11);
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTextColor(SUBTEXT);
+        l.setSingleLine(true);
+        texts.addView(l);
+        TextView sb = new TextView(this);
+        sb.setText(sub);
+        sb.setTextSize(11);
+        sb.setTextColor(SUBTEXT);
+        sb.setSingleLine(true);
+        texts.addView(sb);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textLp.setMargins(dp(10), 0, 0, 0);
+        card.addView(texts, textLp);
+        return card;
+    }
+
+    private void statCardRow(LinearLayout parent, LinearLayout a,
+                             LinearLayout b) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(13), dp(3), dp(13), dp(3));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(a, lp);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp2.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(b, lp2);
+        parent.addView(row);
+    }
+
+    private TextView pillView(String text, int color) {
+        TextView pill = new TextView(this);
+        pill.setText(text);
+        pill.setTextSize(12);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setTextColor(CRUST);
+        pill.setGravity(Gravity.CENTER);
+        pill.setSingleLine(true);
+        pill.setBackground(rounded(color, 10, 0));
+        return pill;
+    }
+
+    /** Label pill + proportional bar + right-hand figure. */
+    private void barRow(LinearLayout parent, String pillText,
+                        int pillColor, double frac, int fillColor,
+                        String right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(4), dp(16), dp(4));
+        row.setContentDescription(pillText + ": " + right);
+        row.addView(pillView(pillText, pillColor),
+                new LinearLayout.LayoutParams(dp(76), dp(28)));
+        LinearLayout track = new LinearLayout(this);
+        track.setBackground(rounded(SURFACE0, 7, 0));
+        float f = (float) Math.max(0.0, Math.min(1.0, frac));
+        View fill = new View(this);
+        fill.setBackground(rounded(fillColor, 7, 0));
+        track.addView(fill, new LinearLayout.LayoutParams(
+                0, dp(14), Math.max(0.001f, f)));
+        track.addView(new View(this), new LinearLayout.LayoutParams(
+                0, dp(14), Math.max(0.001f, 1f - f)));
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        trackLp.setMargins(dp(12), 0, dp(10), 0);
+        row.addView(track, trackLp);
+        TextView r = new TextView(this);
+        r.setText(right);
+        r.setTextSize(12);
+        r.setTextColor(SUBTEXT);
+        r.setGravity(Gravity.END);
+        r.setSingleLine(true);
+        row.addView(r, new LinearLayout.LayoutParams(
+                dp(116), LinearLayout.LayoutParams.WRAP_CONTENT));
+        parent.addView(row);
+    }
+
     /**
-     * Designed stats sheet: brand, progression/streak rows, charts
-     * (grade mastery, time-vs-par, daily calendar), mastery/size
-     * rows, and readable recent-board history with clear result
-     * labels (✓ Solved / ↻ Restarted / 🏳 Abandoned).
+     * Stats dashboard (v1.12 genuine redesign): headline stat
+     * cards, native mastery / time-vs-par / size bars, daily
+     * calendar grid and history cards with result icons — no
+     * text dump, no canvas chart wall. Scrollable, Frappé,
+     * empty states throughout.
      */
     private void showStats() {
         Stats.Bucket o = stats.overall;
         java.util.List<Stats.Record> log =
                 Stats.parseLog(prefs.getString("statsLog", ""));
-        LinearLayout col = sheetColumn();
+        final LinearLayout col = sheetColumn();
+        final AlertDialog[] holder = new AlertDialog[1];
+        topCloseRow(col, holder);
         col.addView(brandHeader("Captain's logbook"));
 
-        col.addView(sectionLabel("⚓ PROGRESSION"));
-        col.addView(resultRow("Endless level", String.valueOf(level)));
-        col.addView(resultRow("Solved total", stats.totalSolved()
-                + (stats.legacySolved > 0
-                        ? "  (incl. " + stats.legacySolved + " pre-stats)" : "")));
-        col.addView(resultRow("Attempts recorded", String.valueOf(o.attempts)));
-        col.addView(resultRow("Clean solves", String.valueOf(o.clean)));
-        col.addView(resultRow("Abandoned boards", String.valueOf(o.abandoned)));
-        col.addView(resultRow("Restarted attempts", String.valueOf(o.restarted)));
+        if (o.attempts == 0 && stats.totalSolved() == 0)
+            infoRow(col, IconView.STATS, "No boards yet",
+                    "Solve one and it lands here, Captain \u2014 "
+                    + "streaks, mastery and history included.");
 
-        col.addView(sectionLabel("🔥 STREAKS"));
-        col.addView(resultRow("Solve streak (endless)",
-                stats.currentStreak + "  ·  best " + stats.bestStreak));
-        col.addView(resultRow("Daily streak",
-                effectiveDailyStreak() + "  ·  best "
-                + prefs.getInt("dailyBestStreak", 0)));
-        col.addView(resultRow("Last daily solved",
-                prefs.getInt("lastDailyDone", 0) == 0 ? "—"
-                        : String.valueOf(prefs.getInt("lastDailyDone", 0))));
-        col.addView(resultRow("Hearts lost · hints · drafts",
-                o.heartsLost + " · " + o.hints + " · " + o.drafts));
+        // ---- headline cards ----
+        statCardRow(col,
+                statCard(IconView.STATS, 0,
+                        String.valueOf(stats.totalSolved()), "SOLVED",
+                        o.attempts + " attempts"
+                        + (stats.legacySolved > 0
+                                ? " \u00B7 incl. " + stats.legacySolved
+                                        + " early" : "")),
+                statCard(IconView.CHECK, 0xFFA6D189,
+                        String.valueOf(o.clean), "CLEAN SOLVES",
+                        o.solved == 0 ? "no solves yet"
+                                : Math.round(o.cleanRate() * 100)
+                                        + "% of solves"));
+        statCardRow(col,
+                statCard(IconView.FLAME, 0xFFEF9F76,
+                        String.valueOf(effectiveDailyStreak()),
+                        "DAILY STREAK",
+                        "best " + prefs.getInt("dailyBestStreak", 0)
+                        + " \u00B7 last "
+                        + (prefs.getInt("lastDailyDone", 0) == 0
+                                ? "\u2014" : String.valueOf(
+                                        prefs.getInt("lastDailyDone", 0)))),
+                statCard(IconView.FLAME, 0,
+                        String.valueOf(stats.currentStreak),
+                        "ENDLESS STREAK",
+                        "best " + stats.bestStreak));
+        statCardRow(col,
+                statCard(IconView.TARGET, TEAL,
+                        o.attempts == 0 ? "\u2014"
+                                : Math.round(o.solveRate() * 100) + "%",
+                        "SOLVE RATE",
+                        o.solved + " solved \u00B7 " + o.abandoned
+                        + " abandoned \u00B7 " + o.restarted
+                        + " restarted"),
+                statCard(IconView.HEART, 0xFFE78284,
+                        String.valueOf(o.heartsLost), "HEARTS LOST",
+                        o.hints + " hints \u00B7 " + o.drafts
+                        + " drafts"));
 
-        col.addView(sectionLabel("🏅 MILESTONES"));
-        col.addView(resultRow("First clean solve", fmtDate(stats.firstCleanSolve)));
-        col.addView(resultRow("First Master clear", fmtDate(stats.firstMasterClear)));
-        col.addView(resultRow("First clean Master", fmtDate(stats.firstCleanMaster)));
+        String rec = stats.recommendation();
+        if (rec != null)
+            infoRow(col, IconView.HINT, "Mate's advice", rec);
 
-        StatsChartView chart = new StatsChartView(this, stats, log);
-        chart.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(600)));
-        col.addView(chart);
-
-        col.addView(sectionLabel("🎓 MASTERY BY GRADE"));
+        // ---- mastery by grade: bar = clean rate ----
+        col.addView(sectionLabel("MASTERY BY GRADE"));
+        helperText(col, "Bar = clean solves (no hearts, no hints).");
         for (int g = 1; g <= 5; g++) {
             Stats.Bucket b = stats.byGrade[g];
-            col.addView(resultRow(Puzzle.gradeName(g) + "  ·  "
-                    + b.solved + " solved",
-                    (b.solved == 0 ? "—" : Math.round(b.cleanRate() * 100) + "% clean")
-                    + "  ·  " + (b.attempts == 0 ? "—"
-                            : Math.round(b.solveRate() * 100) + "% solve")
-                    + "  ·  " + (b.timeParCount == 0 ? "—"
-                            : String.format(java.util.Locale.US, "%.2f× par",
-                                    b.avgTimeVsPar()))));
-        }
-        col.addView(sectionLabel("📐 BY BOARD SIZE"));
-        for (int n = 5; n <= 9; n++) {
-            Stats.Bucket b = stats.bySize[n - 5];
-            col.addView(resultRow(n + "×" + n + "  ·  " + b.solved + " solved",
-                    (b.attempts == 0 ? "—"
-                            : Math.round(b.solveRate() * 100) + "% solve")
-                    + "  ·  " + (b.solved == 0 ? "—" : fmtTime(b.avgSolveMs()))
-                    + "  ·  " + (b.timeParCount == 0 ? "—"
-                            : String.format(java.util.Locale.US, "%.2f× par",
-                                    b.avgTimeVsPar()))));
-        }
-        String rec = stats.recommendation();
-        if (rec != null) {
-            col.addView(sectionLabel("🧭 MATE'S ADVICE"));
-            col.addView(sheetText(rec));
+            barRow(col, Puzzle.gradeName(g), gradeColor(g),
+                    b.cleanRate(), gradeColor(g),
+                    b.solved == 0 ? "no solves yet"
+                            : b.solved + " solved \u00B7 "
+                                    + Math.round(b.cleanRate() * 100)
+                                    + "% clean");
         }
 
-        col.addView(sectionLabel("🕘 RECENT BOARDS"));
+        // ---- time vs par: half-full bar = exactly par ----
+        col.addView(sectionLabel("TIME VS PAR"));
+        helperText(col, "Half-full bar = par. Shorter is faster.");
+        for (int g = 1; g <= 5; g++) {
+            Stats.Bucket b = stats.byGrade[g];
+            double ratio = b.avgTimeVsPar();
+            barRow(col, Puzzle.gradeName(g), gradeColor(g),
+                    Math.min(ratio, 2.0) / 2.0,
+                    ratio <= 1.0 ? 0xFFA6D189 : 0xFFEF9F76,
+                    b.timeParCount == 0 ? "no timed solves"
+                            : String.format(java.util.Locale.US,
+                                    "%.2f\u00D7 par \u00B7 %s avg",
+                                    ratio, fmtTime(b.avgSolveMs())));
+        }
+
+        // ---- by board size: bar = solve rate ----
+        col.addView(sectionLabel("BY BOARD SIZE"));
+        for (int n = 5; n <= 9; n++) {
+            Stats.Bucket b = stats.bySize[n - 5];
+            barRow(col, n + "\u00D7" + n, BLUE, b.solveRate(), BLUE,
+                    b.attempts == 0 ? "not played yet"
+                            : b.solved + " solved \u00B7 "
+                                    + Math.round(b.solveRate() * 100)
+                                    + "%");
+        }
+
+        // ---- daily calendar: last 28 days ----
+        col.addView(sectionLabel("DAILY CALENDAR"));
+        helperText(col, "Last 28 days \u00B7 green = daily solved.");
+        java.util.Set<Integer> solvedDays = new java.util.HashSet<>();
+        for (Stats.Record r : log)
+            if ("daily".equals(r.mode)
+                    && r.result == Stats.RESULT_SOLVED)
+                solvedDays.add(r.level);
+        LinearLayout calCard = new LinearLayout(this);
+        calCard.setOrientation(LinearLayout.VERTICAL);
+        calCard.setPadding(dp(10), dp(10), dp(10), dp(10));
+        calCard.setBackground(rounded(MANTLE, 14, SURFACE0));
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -27);
+        String[] weekday = {"S", "M", "T", "W", "T", "F", "S"};
+        LinearLayout headRow = new LinearLayout(this);
+        for (int i = 0; i < 7; i++) {
+            java.util.Calendar d = (java.util.Calendar) cal.clone();
+            d.add(java.util.Calendar.DAY_OF_YEAR, i);
+            TextView h = new TextView(this);
+            h.setText(weekday[d.get(java.util.Calendar.DAY_OF_WEEK) - 1]);
+            h.setTextSize(11);
+            h.setTypeface(Typeface.DEFAULT_BOLD);
+            h.setTextColor(SUBTEXT);
+            h.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            hLp.setMargins(dp(3), 0, dp(3), dp(4));
+            headRow.addView(h, hLp);
+        }
+        calCard.addView(headRow);
+        int today = todayInt();
+        for (int week = 0; week < 4; week++) {
+            LinearLayout row = new LinearLayout(this);
+            for (int i = 0; i < 7; i++) {
+                int date = dateInt(cal);
+                boolean solved = solvedDays.contains(date);
+                boolean isToday = date == today;
+                TextView cell = new TextView(this);
+                cell.setText(String.valueOf(
+                        cal.get(java.util.Calendar.DAY_OF_MONTH)));
+                cell.setTextSize(13);
+                cell.setGravity(Gravity.CENTER);
+                cell.setSingleLine(true);
+                if (solved) {
+                    cell.setTypeface(Typeface.DEFAULT_BOLD);
+                    cell.setTextColor(CRUST);
+                    cell.setBackground(rounded(0xFFA6D189, 9, 0));
+                } else if (isToday) {
+                    cell.setTypeface(Typeface.DEFAULT_BOLD);
+                    cell.setTextColor(INK);
+                    cell.setBackground(rounded(SURFACE0, 9, BLUE));
+                } else {
+                    cell.setTextColor(SUBTEXT);
+                    cell.setBackground(rounded(SURFACE0, 9, 0));
+                }
+                cell.setContentDescription(date + (solved
+                        ? ", daily solved" : isToday
+                                ? ", today, not solved yet"
+                                : ", daily not solved"));
+                LinearLayout.LayoutParams cLp =
+                        new LinearLayout.LayoutParams(0, dp(40), 1f);
+                cLp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(cell, cLp);
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            }
+            calCard.addView(row);
+        }
+        LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        calLp.setMargins(dp(16), dp(4), dp(16), dp(4));
+        col.addView(calCard, calLp);
+
+        // ---- milestones ----
+        col.addView(sectionLabel("MILESTONES"));
+        infoRow(col, IconView.CHECK, "First clean solve",
+                stats.firstCleanSolve == 0
+                        ? "Not yet \u2014 no hearts, no hints."
+                        : fmtDate(stats.firstCleanSolve));
+        infoRow(col, IconView.STATS, "First Master clear",
+                stats.firstMasterClear == 0
+                        ? "Not yet \u2014 Master awaits, Captain."
+                        : fmtDate(stats.firstMasterClear));
+        infoRow(col, IconView.FLAME, "First clean Master",
+                stats.firstCleanMaster == 0
+                        ? "Not yet \u2014 the big one."
+                        : fmtDate(stats.firstCleanMaster));
+
+        // ---- recent boards ----
+        col.addView(sectionLabel("RECENT BOARDS"));
         if (log.isEmpty())
-            col.addView(sheetText("No boards recorded yet — go solve one, Captain."));
+            infoRow(col, IconView.STATS, "No boards recorded yet",
+                    "Go solve one, Captain.");
         java.text.SimpleDateFormat df = new java.text.SimpleDateFormat(
                 "yyyy-MM-dd HH:mm", java.util.Locale.US);
-        for (int i = log.size() - 1, shown = 0; i >= 0 && shown < 30; i--, shown++) {
+        for (int i = log.size() - 1, shown = 0;
+                i >= 0 && shown < 30; i--, shown++) {
             Stats.Record r = log.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(20), dp(8), dp(20), dp(8));
-            if (shown % 2 == 0) {
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(10));
-                bg.setColor(MANTLE);
-                row.setBackground(bg);
-            }
-            TextView title = new TextView(this);
-            title.setText(Stats.resultLabel(r.result)
-                    + (r.clean ? " ✨" : "")
-                    + "  ·  " + ("daily".equals(r.mode)
-                            ? "📅 Daily " + r.level : "Endless L" + r.level)
-                    + "  ·  " + Puzzle.gradeName(r.grade)
-                    + " " + r.size + "×" + r.size);
-            title.setTextSize(15);
-            title.setTypeface(Typeface.DEFAULT_BOLD);
-            title.setTextColor(r.result == Stats.RESULT_ABANDONED
-                    ? 0xFFEF9F76 : INK);
-            row.addView(title);
-            TextView detail = new TextView(this);
-            detail.setText(df.format(new java.util.Date(r.timestamp))
-                    + "  ·  ⏱ " + fmtTime(r.timeMs)
+            int icon = r.result == Stats.RESULT_SOLVED ? IconView.CHECK
+                    : r.result == Stats.RESULT_RESTARTED
+                            ? IconView.RESTART : IconView.FLAG;
+            int tint = r.result == Stats.RESULT_SOLVED ? 0xFFA6D189
+                    : r.result == Stats.RESULT_RESTARTED ? BLUE
+                            : 0xFFEF9F76;
+            String title = Stats.resultLabel(r.result)
+                    + (r.clean ? " \u2728" : "")
+                    + " \u00B7 " + ("daily".equals(r.mode)
+                            ? "Daily " + r.level : "Endless")
+                    + " \u00B7 " + Puzzle.gradeName(r.grade)
+                    + " " + r.size + "\u00D7" + r.size;
+            String detail = df.format(new java.util.Date(r.timestamp))
+                    + " \u00B7 " + fmtTime(r.timeMs)
                     + " (par " + fmtTime(r.parMs) + ")"
-                    + "  ·  ❤️−" + r.heartsLost
-                    + "  ·  💡 " + r.hintsSpent
-                    + "  ·  drafts " + r.draftsUsed);
-            detail.setTextSize(13);
-            detail.setTextColor(SUBTEXT);
-            row.addView(detail);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            rowLp.setMargins(dp(12), dp(3), dp(12), dp(3));
+                    + " \u00B7 hearts -" + r.heartsLost
+                    + " \u00B7 hints " + r.hintsSpent
+                    + " \u00B7 drafts " + r.draftsUsed;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setMinimumHeight(dp(56));
+            row.setBackground(rounded(MANTLE, 14, SURFACE0));
+            row.setContentDescription(title + ". " + detail);
+            IconView iv = new IconView(this, icon, null);
+            iv.scale = 0.92f;
+            iv.tint = tint;
+            iv.setImportantForAccessibility(
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(iv, new LinearLayout.LayoutParams(
+                    dp(30), dp(30)));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            TextView t = new TextView(this);
+            t.setText(title);
+            t.setTextSize(15);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setTextColor(INK);
+            t.setSingleLine(true);
+            texts.addView(t);
+            TextView d = new TextView(this);
+            d.setText(detail);
+            d.setTextSize(12);
+            d.setTextColor(SUBTEXT);
+            d.setSingleLine(true);
+            texts.addView(d);
+            LinearLayout.LayoutParams textLp =
+                    new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            textLp.setMargins(dp(12), 0, 0, 0);
+            row.addView(texts, textLp);
+            LinearLayout.LayoutParams rowLp =
+                    new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.setMargins(dp(16), dp(4), dp(16), dp(4));
             col.addView(row, rowLp);
         }
-        showPausedDialog(new AlertDialog.Builder(this)
-                .setView(sheetScroll(col))
-                .setPositiveButton("Close", null));
+        closeFooter(col, holder);
+        holder[0] = showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col)));
     }
 
     /**
@@ -2107,7 +2840,7 @@ public class MainActivity extends Activity {
             head = "⚓ Matedoku Daily " + new java.text.SimpleDateFormat(
                     "MMM d", java.util.Locale.US).format(cal.getTime());
         } else {
-            head = "⚓ Matedoku Level " + level + " · "
+            head = "⚓ Matedoku Endless · "
                     + puzzle.n + "×" + puzzle.n;
         }
         return head + " · " + Puzzle.gradeName(puzzle.grade())
@@ -2227,6 +2960,89 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    /**
+     * Help mini-board diagram (v1.12): a real contiguous-region
+     * 5x5 with one Mate placed, so the faint auto-X marks show
+     * exactly what a Mate eliminates — its row, column, colour
+     * region and touching squares. One bold manual X and one
+     * translucent draft ghost complete the legend in situ.
+     */
+    class HelpDiagramView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Bitmap mate = loadMatePiece();
+        private final int[][] region = {
+                {0, 1, 2, 3, 4},
+                {1, 1, 2, 3, 4},
+                {1, 2, 0, 3, 4},
+                {1, 2, 3, 3, 4},
+                {1, 2, 3, 4, 4},
+        };
+        HelpDiagramView(android.content.Context ctx) { super(ctx); }
+        @Override protected void onDraw(Canvas canvas) {
+            int n = 5, mateR = 2, mateC = 2;
+            float size = Math.min(getWidth(), getHeight());
+            float ox = (getWidth() - size) / 2f;
+            float oy = (getHeight() - size) / 2f;
+            float cell = size / n;
+            float gap = Math.max(1.5f, cell * 0.045f);
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(REGION_COLORS[region[r][c]]);
+                    float x = ox + c * cell + gap;
+                    float y = oy + r * cell + gap;
+                    canvas.drawRoundRect(new RectF(x, y,
+                            x + cell - 2 * gap, y + cell - 2 * gap),
+                            cell * 0.18f, cell * 0.18f, paint);
+                }
+            // faint auto-X: row + column + region + touching squares
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++) {
+                    if (r == mateR && c == mateC) continue;
+                    boolean auto = r == mateR || c == mateC
+                            || region[r][c] == region[mateR][mateC]
+                            || (Math.abs(r - mateR) <= 1
+                                    && Math.abs(c - mateC) <= 1);
+                    if (!auto) continue;
+                    float cx = ox + (c + 0.5f) * cell;
+                    float cy = oy + (r + 0.5f) * cell;
+                    float m = cell * 0.16f;
+                    paint.setStrokeWidth(Math.max(1.5f, cell * 0.045f));
+                    paint.setColor(0x80232634);
+                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+                }
+            // bold manual X (bottom-left, not auto-eliminated)
+            {
+                float cx = ox + 0.5f * cell, cy = oy + 4.5f * cell;
+                float m = cell * 0.20f;
+                paint.setStrokeWidth(Math.max(2f, cell * 0.07f));
+                paint.setColor(0xE6232634);
+                canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+            }
+            // draft ghost (bottom-right): translucent Mate
+            if (mate != null) {
+                Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG
+                        | Paint.FILTER_BITMAP_FLAG);
+                bp.setAlpha(110);
+                float inset = cell * 0.10f;
+                canvas.drawBitmap(mate, null, new RectF(
+                        ox + 4 * cell + inset, oy + 4 * cell + inset,
+                        ox + 5 * cell - inset, oy + 5 * cell - inset), bp);
+                bp.setAlpha(255);
+                canvas.drawBitmap(mate, null, new RectF(
+                        ox + mateC * cell + inset,
+                        oy + mateR * cell + inset,
+                        ox + (mateC + 1) * cell - inset,
+                        oy + (mateR + 1) * cell - inset), bp);
+            }
+        }
+    }
+
     /** Three hearts, nothing else. Zen shows an infinity mark. */
     class HeartsView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2315,7 +3131,11 @@ public class MainActivity extends Activity {
      */
     class IconView extends View {
         static final int GAME = 0, HELP = 1, STATS = 2, SETTINGS = 3,
-                UNDO = 4, HINT = 5, DRAFT = 6, CLEAR = 7, FLAME = 8;
+                UNDO = 4, HINT = 5, DRAFT = 6, CLEAR = 7, FLAME = 8,
+                PLUS = 9, RESTART = 10, PAUSE = 11, PLAY = 12,
+                SHARE = 13, LOCK = 14, CLOSE = 15, TRASH = 16,
+                TAP = 17, DRAG = 18, HEART = 19, CLOCK = 20,
+                CHECK = 21, FLAG = 22, TARGET = 23;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int type;
         private final String label;
@@ -2323,6 +3143,7 @@ public class MainActivity extends Activity {
         private float sdp(float v) { return dp(v * scale); }
         boolean active;    // draft on: highlighted pill behind icon
         boolean dimmed;    // undo with empty stack
+        int tint;          // 0 = default ink (status/history icons)
         String badge;      // hint: hearts remaining
         String modeText;   // game pill: Daily / Endless
         IconView(android.content.Context ctx, int type, String label) {
@@ -2337,11 +3158,11 @@ public class MainActivity extends Activity {
             float w = getWidth(), h = getHeight();
             float cx = w / 2f;
             float cy = label == null ? h / 2f : h * 0.40f;
-            int ink = active ? 0xFFBABBF1 : INK;
+            int ink = tint != 0 ? tint : active ? 0xFFF4B8E4 : INK;
             if (dimmed) ink = SURFACE0;
             if (active) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0xFF51576D);
+                paint.setColor(0xFF6E5A8E); // mauve-tinted, Draft-on
                 canvas.drawRoundRect(new RectF(cx - sdp(26), cy - sdp(17),
                         cx + sdp(26), cy + sdp(17)), sdp(12), sdp(12), paint);
             }
@@ -2555,6 +3376,165 @@ public class MainActivity extends Activity {
                     canvas.drawPath(flame, paint);
                     break;
                 }
+                case PLUS: { // plus in a circle: new puzzle
+                    canvas.drawCircle(cx, cy, sdp(12), paint);
+                    canvas.drawLine(cx - sdp(6), cy, cx + sdp(6), cy, paint);
+                    canvas.drawLine(cx, cy - sdp(6), cx, cy + sdp(6), paint);
+                    break;
+                }
+                case RESTART: { // rotate-ccw
+                    Path arc = new Path();
+                    arc.arcTo(new RectF(gx(cx, 4), gy(cy, 4),
+                            gx(cx, 20), gy(cy, 20)), -60, -300, false);
+                    canvas.drawPath(arc, paint);
+                    Path head = new Path();
+                    head.moveTo(gx(cx, 3), gy(cy, 4));
+                    head.lineTo(gx(cx, 3), gy(cy, 9));
+                    head.lineTo(gx(cx, 8), gy(cy, 9));
+                    canvas.drawPath(head, paint);
+                    break;
+                }
+                case PAUSE: { // two bars
+                    paint.setStrokeWidth(sdp(3.4f));
+                    canvas.drawLine(gx(cx, 9), gy(cy, 5),
+                            gx(cx, 9), gy(cy, 19), paint);
+                    canvas.drawLine(gx(cx, 15), gy(cy, 5),
+                            gx(cx, 15), gy(cy, 19), paint);
+                    break;
+                }
+                case PLAY: { // triangle
+                    Path tri = new Path();
+                    tri.moveTo(gx(cx, 7), gy(cy, 4));
+                    tri.lineTo(gx(cx, 19), gy(cy, 12));
+                    tri.lineTo(gx(cx, 7), gy(cy, 20));
+                    tri.close();
+                    canvas.drawPath(tri, paint);
+                    break;
+                }
+                case SHARE: { // share-2: nodes + links
+                    canvas.drawLine(gx(cx, 8.6f), gy(cy, 10.8f),
+                            gx(cx, 15.4f), gy(cy, 6.2f), paint);
+                    canvas.drawLine(gx(cx, 8.6f), gy(cy, 13.2f),
+                            gx(cx, 15.4f), gy(cy, 17.8f), paint);
+                    canvas.drawCircle(gx(cx, 6), gy(cy, 12), sdp(3.4f), paint);
+                    canvas.drawCircle(gx(cx, 18), gy(cy, 5), sdp(3.4f), paint);
+                    canvas.drawCircle(gx(cx, 18), gy(cy, 19), sdp(3.4f), paint);
+                    break;
+                }
+                case LOCK: { // padlock
+                    canvas.drawRoundRect(new RectF(gx(cx, 5), gy(cy, 11),
+                            gx(cx, 19), gy(cy, 21)), sdp(2.5f), sdp(2.5f),
+                            paint);
+                    Path shackle = new Path();
+                    shackle.arcTo(new RectF(gx(cx, 8), gy(cy, 3),
+                            gx(cx, 16), gy(cy, 13)), 180, 180, false);
+                    canvas.drawPath(shackle, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, gy(cy, 16), sdp(1.8f), paint);
+                    break;
+                }
+                case CLOSE: { // x
+                    float m = sdp(7);
+                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+                    break;
+                }
+                case TRASH: { // trash-2
+                    canvas.drawLine(gx(cx, 4), gy(cy, 6),
+                            gx(cx, 20), gy(cy, 6), paint);
+                    Path can = new Path();
+                    can.moveTo(gx(cx, 6), gy(cy, 6));
+                    can.lineTo(gx(cx, 7), gy(cy, 20));
+                    can.lineTo(gx(cx, 17), gy(cy, 20));
+                    can.lineTo(gx(cx, 18), gy(cy, 6));
+                    canvas.drawPath(can, paint);
+                    canvas.drawLine(gx(cx, 9.5f), gy(cy, 6),
+                            gx(cx, 9.5f), gy(cy, 3.5f), paint);
+                    canvas.drawLine(gx(cx, 9.5f), gy(cy, 3.5f),
+                            gx(cx, 14.5f), gy(cy, 3.5f), paint);
+                    canvas.drawLine(gx(cx, 14.5f), gy(cy, 3.5f),
+                            gx(cx, 14.5f), gy(cy, 6), paint);
+                    canvas.drawLine(gx(cx, 10), gy(cy, 10),
+                            gx(cx, 10), gy(cy, 16), paint);
+                    canvas.drawLine(gx(cx, 14), gy(cy, 10),
+                            gx(cx, 14), gy(cy, 16), paint);
+                    break;
+                }
+                case TAP: { // tap target: rings + dot
+                    canvas.drawCircle(cx, cy, sdp(11), paint);
+                    canvas.drawCircle(cx, cy, sdp(6), paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, cy, sdp(2.2f), paint);
+                    break;
+                }
+                case DRAG: { // move arrows
+                    canvas.drawLine(gx(cx, 12), gy(cy, 3),
+                            gx(cx, 12), gy(cy, 21), paint);
+                    canvas.drawLine(gx(cx, 3), gy(cy, 12),
+                            gx(cx, 21), gy(cy, 12), paint);
+                    Path heads = new Path();
+                    heads.moveTo(gx(cx, 8), gy(cy, 6.5f));
+                    heads.lineTo(gx(cx, 12), gy(cy, 3));
+                    heads.lineTo(gx(cx, 16), gy(cy, 6.5f));
+                    heads.moveTo(gx(cx, 8), gy(cy, 17.5f));
+                    heads.lineTo(gx(cx, 12), gy(cy, 21));
+                    heads.lineTo(gx(cx, 16), gy(cy, 17.5f));
+                    heads.moveTo(gx(cx, 6.5f), gy(cy, 8));
+                    heads.lineTo(gx(cx, 3), gy(cy, 12));
+                    heads.lineTo(gx(cx, 6.5f), gy(cy, 16));
+                    heads.moveTo(gx(cx, 17.5f), gy(cy, 8));
+                    heads.lineTo(gx(cx, 21), gy(cy, 12));
+                    heads.lineTo(gx(cx, 17.5f), gy(cy, 16));
+                    canvas.drawPath(heads, paint);
+                    break;
+                }
+                case HEART: { // heart outline
+                    Path heart = new Path();
+                    heart.moveTo(cx, gy(cy, 20));
+                    heart.cubicTo(gx(cx, 5), gy(cy, 15),
+                            gx(cx, 3.5f), gy(cy, 11),
+                            gx(cx, 3.5f), gy(cy, 8));
+                    heart.arcTo(new RectF(gx(cx, 3.5f), gy(cy, 4.5f),
+                            gx(cx, 12), gy(cy, 12)), 180, 180, false);
+                    heart.arcTo(new RectF(gx(cx, 12), gy(cy, 4.5f),
+                            gx(cx, 20.5f), gy(cy, 12)), 180, 180, false);
+                    heart.cubicTo(gx(cx, 20.5f), gy(cy, 11),
+                            gx(cx, 19), gy(cy, 15), cx, gy(cy, 20));
+                    canvas.drawPath(heart, paint);
+                    break;
+                }
+                case CLOCK: { // clock
+                    canvas.drawCircle(cx, cy, sdp(12), paint);
+                    canvas.drawLine(cx, cy, cx, gy(cy, 6), paint);
+                    canvas.drawLine(cx, cy, gx(cx, 16), gy(cy, 14), paint);
+                    break;
+                }
+                case CHECK: { // check in a circle
+                    canvas.drawCircle(cx, cy, sdp(12), paint);
+                    Path tick = new Path();
+                    tick.moveTo(gx(cx, 7.5f), gy(cy, 12.5f));
+                    tick.lineTo(gx(cx, 10.5f), gy(cy, 15.5f));
+                    tick.lineTo(gx(cx, 16.5f), gy(cy, 8.5f));
+                    canvas.drawPath(tick, paint);
+                    break;
+                }
+                case FLAG: { // flag: abandoned
+                    canvas.drawLine(gx(cx, 5), gy(cy, 21),
+                            gx(cx, 5), gy(cy, 3), paint);
+                    Path flag = new Path();
+                    flag.moveTo(gx(cx, 5), gy(cy, 4));
+                    flag.lineTo(gx(cx, 19), gy(cy, 7.5f));
+                    flag.lineTo(gx(cx, 5), gy(cy, 12));
+                    canvas.drawPath(flag, paint);
+                    break;
+                }
+                case TARGET: { // accuracy target
+                    canvas.drawCircle(cx, cy, sdp(12), paint);
+                    canvas.drawCircle(cx, cy, sdp(7), paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, cy, sdp(2.4f), paint);
+                    break;
+                }
                 case CLEAR: { // dashed circle + x
                     paint.setPathEffect(new DashPathEffect(
                             new float[]{sdp(4), sdp(3)}, 0));
@@ -2589,133 +3569,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * Pretty stats visuals (parity with in-app): grade mastery bars,
-     * time-vs-par chart, daily streak calendar. Custom canvas,
-     * Catppuccin Frappé.
-     */
-    class StatsChartView extends View {
-        private final Stats.Aggregates agg;
-        private final java.util.List<Stats.Record> log;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        StatsChartView(android.content.Context ctx, Stats.Aggregates agg,
-                       java.util.List<Stats.Record> log) {
-            super(ctx);
-            this.agg = agg;
-            this.log = log;
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float w = getWidth();
-            float pad = dp(16), labelW = dp(64);
-            float barX = pad + labelW, barW = w - barX - pad - dp(52);
-            float y = dp(24);
-            paint.setTextAlign(Paint.Align.LEFT);
-
-            // --- grade mastery bars: fill = clean rate, tick = solve rate
-            sectionTitle(canvas, "🎓 Grade mastery (bar = clean %, tick = solve %)", pad, y);
-            y += dp(14);
-            for (int g = 1; g <= 5; g++) {
-                Stats.Bucket b = agg.byGrade[g];
-                y += dp(26);
-                paint.setColor(INK); paint.setTextSize(dp(13));
-                canvas.drawText(Puzzle.gradeName(g), pad, y, paint);
-                bar(canvas, barX, y - dp(11), barW, dp(14),
-                        (float) b.cleanRate(), REGION_COLORS[g + 3]);
-                float tickX = barX + barW * (float) b.solveRate();
-                paint.setColor(YELLOW);
-                canvas.drawRect(tickX - dp(1), y - dp(14), tickX + dp(1), y + dp(6), paint);
-                paint.setColor(SUBTEXT); paint.setTextSize(dp(12));
-                canvas.drawText(b.clean + "/" + b.solved, barX + barW + dp(8), y, paint);
-            }
-
-            // --- time vs par by grade (1.00x = par line)
-            y += dp(36);
-            sectionTitle(canvas, "⏱ Time vs par by grade (left of line = under par)", pad, y);
-            y += dp(14);
-            for (int g = 1; g <= 5; g++) {
-                Stats.Bucket b = agg.byGrade[g];
-                y += dp(26);
-                paint.setColor(INK); paint.setTextSize(dp(13));
-                canvas.drawText(Puzzle.gradeName(g), pad, y, paint);
-                double ratio = b.avgTimeVsPar();
-                float frac = (float) Math.min(ratio, 2.0) / 2f;
-                bar(canvas, barX, y - dp(11), barW, dp(14), frac,
-                        ratio <= 1.0 ? 0xFFA6D189 : 0xFFEF9F76);
-                float parX = barX + barW / 2f;
-                paint.setColor(INK);
-                canvas.drawRect(parX - dp(1), y - dp(14), parX + dp(1), y + dp(6), paint);
-                paint.setColor(SUBTEXT); paint.setTextSize(dp(12));
-                canvas.drawText(b.timeParCount == 0 ? "—"
-                        : String.format(java.util.Locale.US, "%.2f×", ratio),
-                        barX + barW + dp(8), y, paint);
-            }
-
-            // --- daily streak calendar: last 35 days, 7 per row
-            y += dp(36);
-            sectionTitle(canvas, "📅 Daily calendar (last 35 days)", pad, y);
-            y += dp(16);
-            java.util.Set<Integer> dailySolved = new java.util.HashSet<>();
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            for (Stats.Record r : log) {
-                if (!"daily".equals(r.mode) || r.result != Stats.RESULT_SOLVED) continue;
-                cal.setTimeInMillis(r.timestamp);
-                dailySolved.add(dateInt(cal));
-            }
-            float cell = Math.min(dp(34), (w - 2 * pad) / 7f);
-            cal = java.util.Calendar.getInstance();
-            cal.add(java.util.Calendar.DAY_OF_YEAR, -34);
-            for (int i = 0; i < 35; i++) {
-                int dateInt = dateInt(cal);
-                float cx = pad + (i % 7) * cell, cy = y + (i / 7) * cell;
-                boolean done = dailySolved.contains(dateInt);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(done ? 0xFFA6D189 : SURFACE0);
-                canvas.drawRoundRect(new RectF(cx + dp(2), cy + dp(2),
-                        cx + cell - dp(2), cy + cell - dp(2)), dp(6), dp(6), paint);
-                if (i == 34) { // today ring
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(dp(2));
-                    paint.setColor(YELLOW);
-                    canvas.drawRoundRect(new RectF(cx + dp(2), cy + dp(2),
-                            cx + cell - dp(2), cy + cell - dp(2)), dp(6), dp(6), paint);
-                }
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(done ? CRUST : SUBTEXT);
-                paint.setTextSize(dp(12));
-                paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText(String.valueOf(cal.get(java.util.Calendar.DAY_OF_MONTH)),
-                        cx + cell / 2f, cy + cell / 2f + dp(4), paint);
-                paint.setTextAlign(Paint.Align.LEFT);
-                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
-            }
-        }
-
-        private void sectionTitle(Canvas canvas, String text, float x, float y) {
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(INK);
-            paint.setTextSize(dp(15));
-            paint.setTypeface(Typeface.DEFAULT_BOLD);
-            canvas.drawText(text, x, y, paint);
-            paint.setTypeface(Typeface.DEFAULT);
-        }
-
-        private void bar(Canvas canvas, float x, float y, float w, float h,
-                         float frac, int color) {
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(SURFACE0);
-            canvas.drawRoundRect(new RectF(x, y, x + w, y + h), dp(4), dp(4), paint);
-            if (frac > 0) {
-                paint.setColor(color);
-                canvas.drawRoundRect(new RectF(x, y, x + w * Math.min(frac, 1f), y + h),
-                        dp(4), dp(4), paint);
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- board
     class BoardView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float cell, ox, oy;
@@ -2882,6 +3735,21 @@ public class MainActivity extends Activity {
                     canvas.drawLine(ox + c * cell, oy + r * cell,
                             ox + c * cell, oy + (r + 1) * cell, paint);
                 }
+            // Draft signalling (v1.12): lavender dashed frame around
+            // the whole board while Draft is on — obvious at a
+            // glance, colours underneath untouched.
+            if (draftMode && draftEnabled && !manualPaused) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(3.5f));
+                paint.setColor(0xFFCA9EE6); // Frappé mauve
+                paint.setPathEffect(new DashPathEffect(
+                        new float[]{dp(12), dp(8)}, 0));
+                float inset = dp(2.5f);
+                canvas.drawRoundRect(new RectF(ox + inset, oy + inset,
+                        ox + size - inset, oy + size - inset),
+                        dp(10), dp(10), paint);
+                paint.setPathEffect(null);
+            }
             if (manualPaused) drawPausedVeil(canvas);
         }
 
@@ -2918,7 +3786,7 @@ public class MainActivity extends Activity {
             int[] rc = cellAt(e.getX(), e.getY());
             if (draftMode && draftEnabled) {
                 if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null)
-                    toggleDraft(rc[0], rc[1]);
+                    draftTap(rc[0], rc[1]);
                 return true;
             }
             switch (e.getActionMasked()) {

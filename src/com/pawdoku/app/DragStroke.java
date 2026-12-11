@@ -23,6 +23,28 @@ public final class DragStroke {
     public static final int PAINT = 1;
     public static final int ERASE = 2;
 
+    // Double-tap in Draft mode (v1.12, setting default ON).
+    public static final int DT_NORMAL = 0;       // not intercepted
+    public static final int DT_EXIT_ONLY = 1;    // leave Draft, no mark
+    public static final int DT_COMMIT_GHOST = 2; // ghost -> real Mate
+
+    /**
+     * What a double-tap does. Only intercepted while Draft mode is
+     * active AND the "Double-tap exits Draft" setting is on;
+     * otherwise the normal double-tap-to-place-Mate gesture runs.
+     * cellState is the cell's state BEFORE the double-tap sequence
+     * (the first tap's ghost toggle is reverted by the caller, so
+     * double-tapping a ghost commits it instead of removing it).
+     * A ghost commits as a real Mate attempt (normal heart/win
+     * rules, drafts cleared); no ghost just exits Draft.
+     */
+    public static int doubleTapAction(boolean draftMode,
+                                      boolean settingOn, int cellState) {
+        if (!draftMode || !settingOn) return DT_NORMAL;
+        return cellState == Eliminations.DRAFT
+                ? DT_COMMIT_GHOST : DT_EXIT_ONLY;
+    }
+
     /** Stroke mode decided by the cell the drag starts on. */
     public static int modeFor(int startState, boolean startAutoX) {
         if (startState == Eliminations.MANUAL_X) return ERASE;

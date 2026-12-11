@@ -3,6 +3,40 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.12 (versionCode 13) — 2026-12-11
+
+UI redesign release; gameplay rules, grades, par times, daily seeding, and
+stats format unchanged.
+
+- **Game menu redesign.** Daily shows mode + board actions only: Restart
+  and the grid-size/difficulty sections are hidden in Daily (not merely
+  disabled), and a solved daily shows a locked final-state card with
+  View result / Share. Endless gets icon action cards (New puzzle /
+  Restart / Pause) above the size and difficulty chips. Sheets use the
+  Frappé styling throughout, and choice chips are single-line with equal
+  height (no wrapped or squeezed labels).
+- **No player-facing level numbers.** Endless progression still drives
+  size/difficulty bands and stats internally, but level numbers no longer
+  appear in the menu, completion, or stats UI.
+- **Help redesign.** Structured sheet with a mini-board diagram and
+  icon rows for gestures, hearts, and tools, plus grade pills, replacing
+  the wall of text.
+- **Stats dashboard + completion sheet redesign.** Headline stats,
+  streak/mastery/time-vs-par presentation, and a clearer completion
+  sheet; the time delta is labelled "left under par" / "over par".
+- **Timer display.** The board clock counts down to par (time left to
+  par, then `+` over par) and is labelled as such in Help and its
+  accessibility description.
+- **Draft signalling + double-tap exit.** Draft mode now shows a lavender
+  dashed board frame and a DRAFT chip in the info bar so it cannot be
+  mistaken for real placement. Double-tapping while in Draft exits Draft
+  (committing a ghost under the double-tap commits it first, per the
+  tested `DragStroke.doubleTapAction` rules); controlled by the
+  "Double-tap exits Draft" Settings toggle, default on.
+- **Bug fix:** `effectiveDailyStreak()` in `MainActivity` recursed into
+  itself instead of passing the stored streak to
+  `GameState.effectiveDailyStreak(...)`; fixed, with harness coverage.
+
 ## 1.11 (versionCode 12) — 2026-12-11
 
 Code review + refactor release, plus requested behaviour fixes. Gameplay

@@ -132,3 +132,24 @@ logic, but need a device pass.
   kept for migration, removable in a later version.
 - Endless slot is single-board by design; a daily attempt abandoned by
   day rollover is not recorded (existing semantics).
+
+## v1.12 follow-up note (2026-12-11)
+
+v1.12 (versionCode 13) is a UI redesign on top of the reviewed v1.11
+codebase: game-menu redesign (Daily hides Restart + size/difficulty,
+solved-daily locked card, Endless icon action cards, Frappé sheets,
+single-line equal-height chips), no player-facing level numbers, Help
+redesign with mini-board diagram, stats dashboard and completion-sheet
+redesign, countdown-to-par timer labelling, and Draft signalling
+(lavender dashed frame + DRAFT chip) with a double-tap-exits-Draft
+setting (default on, decision logic in `DragStroke.doubleTapAction`).
+
+One real bug was found and fixed in the process:
+`MainActivity.effectiveDailyStreak()` recursed into itself instead of
+passing the stored streak to `GameState.effectiveDailyStreak(...)` — a
+latent stack-overflow on the streak display path. The pure-logic harness
+gained coverage for the double-tap decision table and chip-layout rules.
+Gameplay, grades, par, daily seeding, and stats format are unchanged;
+the remaining tech debt above (notably splitting `MainActivity`, F5)
+still stands, and the sheet redesigns make that split more valuable,
+not less.

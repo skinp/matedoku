@@ -1,6 +1,6 @@
 name: Release
 
-# Push a version tag (e.g. v1.11) to build a signed release APK and
+# Push a version tag (e.g. v1.12) to build a signed release APK and
 # publish a GitHub Release with the APK + SHA-256 checksum.
 # Required repository secrets (see docs/RELEASING.md):
 #   RELEASE_KEYSTORE_BASE64    base64 of the release keystore file

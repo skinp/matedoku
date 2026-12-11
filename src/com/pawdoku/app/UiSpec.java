@@ -171,6 +171,67 @@ public final class UiSpec {
         }
     }
 
+    /**
+     * Chip-row layout for sheet selectors (v1.12). The v1.11 row
+     * forced every chip into one equal-weight row with wrap-content
+     * height, so "Expert"/"Master" broke mid-word ("Exper/t") and
+     * heights went uneven on phone widths. This spec decides, from
+     * the available sheet width and the longest label, whether the
+     * chips fit one row at a readable size or wrap cleanly into
+     * balanced rows (6 difficulty chips -> 3+3 on phones). Chips
+     * are single-line with one fixed height in every row, so labels
+     * can never break or clip and rows always align.
+     *
+     * Text model: bold label glyphs average ~0.60em; a chip needs
+     * longestChars * 0.60 * textSp + 12dp padding. The caller
+     * passes font-scale-adjusted available width, so large system
+     * fonts wrap earlier instead of squeezing.
+     */
+    public static final class ChipLayout {
+        public final int columns, rows, textSp, chipHeightDp, chipWidthDp;
+        ChipLayout(int columns, int rows, int textSp, int chipWidthDp) {
+            this.columns = columns;
+            this.rows = rows;
+            this.textSp = textSp;
+            this.chipHeightDp = 44;
+            this.chipWidthDp = chipWidthDp;
+        }
+    }
+
+    /** Width one chip needs for its longest label at textSp. */
+    public static int chipMinWidthDp(int longestChars, int textSp) {
+        return (int) Math.ceil(Math.max(1, longestChars) * 0.60 * textSp) + 12;
+    }
+
+    public static ChipLayout chipLayout(int availableDp, int count,
+                                        int longestChars) {
+        int avail = Math.max(120, availableDp);
+        int n = Math.max(1, count);
+        // Prefer one row, shrinking text 14 -> 12sp before wrapping;
+        // never below 12sp (readability floor — wrap instead).
+        for (int sp = 14; sp >= 12; sp--) {
+            int need = chipMinWidthDp(longestChars, sp);
+            if (n * need + (n - 1) * 6 <= avail)
+                return new ChipLayout(n, 1, sp,
+                        (avail - (n - 1) * 6) / n);
+        }
+        // Wrap into the fewest balanced rows that fit at 13sp
+        // (12sp if even that is too wide, e.g. very narrow sheet).
+        for (int sp = 13; sp >= 12; sp--) {
+            int need = chipMinWidthDp(longestChars, sp);
+            int cols = Math.max(1, (avail + 6) / (need + 6));
+            if (cols >= 2 || sp == 12) {
+                cols = Math.min(cols, n);
+                // Balance rows (6 -> 3+3, 5 -> 3+2, 3 -> 2+1).
+                int rows = (n + cols - 1) / cols;
+                cols = (n + rows - 1) / rows;
+                return new ChipLayout(cols, rows, sp,
+                        (avail - (cols - 1) * 6) / cols);
+            }
+        }
+        return new ChipLayout(1, n, 12, avail); // unreachable
+    }
+
     /** Hearts to draw filled, clamped to the 0..3 the game allows. */
     public static int filledHearts(int hearts) {
         return Math.max(0, Math.min(3, hearts));

@@ -23,7 +23,8 @@ streaks, and stats never leave your phone.
   and you retry the same board with hearts refilled; there is no fail-lock.
 - **Zen mode** — no strike pressure, no timer pressure.
 - **Draft mode** — sketch ghost placements with faint preview eliminations
-  before committing.
+  before committing; a DRAFT chip + dashed frame mark the mode, and a
+  double-tap exits it (Settings toggle, default on).
 - **Auto-X** — cells eliminated by a placed Mate are marked automatically;
   manual X marks can be painted and erased by dragging.
 - **Full-state restore** — Daily and Endless each keep their own saved
@@ -189,7 +190,7 @@ test/TestHarness.java        JVM tests for the pure-Java logic
 tools/IconGen.java           regenerates the launcher icons
 docs/SPEC.md                 shared game specification
 docs/RELEASING.md            release keystore + GitHub release process
-docs/CODE-REVIEW-2026-12-11.md  summarized code-review notes (v1.11)
+docs/CODE-REVIEW-2026-12-11.md  summarized code-review notes (v1.11, v1.12 note)
 .github/workflows/           CI (tests + debug APK) and tag releases
 ```
 

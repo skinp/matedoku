@@ -589,6 +589,49 @@ public class TestHarness {
                 System.out.println("FAIL hearts/bubbles clamp");
                 failures++;
             }
+            // v1.12 chip rows: no mid-word breaks, equal heights.
+            // Difficulty (6 chips, longest "Expert"/"Master" = 6)
+            // wraps 3+3 at phone sheet widths, one row when wide;
+            // size (5 chips, "7x7" = 3) and mode (2, "Endless" = 7)
+            // stay one row; settings timer (3, "Hard limit" = 10)
+            // wraps on narrow sheets. At every width the chip must
+            // be at least as wide as its longest label needs at the
+            // chosen text size, text never below 12sp, height fixed.
+            int[][] chipCases = { // avail, count, longest
+                    {200, 6, 6}, {260, 6, 6}, {300, 6, 6}, {332, 6, 6},
+                    {420, 6, 6}, {528, 6, 6}, {200, 5, 3}, {300, 5, 3},
+                    {200, 2, 7}, {300, 2, 7}, {190, 3, 10}, {300, 3, 10},
+                    {240, 3, 3}, {160, 6, 6}, {120, 2, 7}};
+            for (int[] cc : chipCases) {
+                UiSpec.ChipLayout cl = UiSpec.chipLayout(cc[0], cc[1], cc[2]);
+                System.out.printf("chips avail=%d n=%d longest=%d -> "
+                        + "%dx%d sp=%d chip=%dx%d%n", cc[0], cc[1], cc[2],
+                        cl.columns, cl.rows, cl.textSp,
+                        cl.chipWidthDp, cl.chipHeightDp);
+                if (cl.chipHeightDp != 44 || cl.textSp < 12
+                        || cl.columns * cl.rows < cc[1]
+                        || cl.chipWidthDp
+                                < UiSpec.chipMinWidthDp(cc[2], cl.textSp)
+                        || cl.columns * cl.chipWidthDp
+                                + (cl.columns - 1) * 6 > cc[0] + cl.columns) {
+                    System.out.println("FAIL chipLayout avail=" + cc[0]
+                            + " n=" + cc[1] + " longest=" + cc[2]);
+                    failures++;
+                }
+            }
+            // Captain's phone: difficulty wraps 3+3, never 6 squeezed
+            UiSpec.ChipLayout diff = UiSpec.chipLayout(332, 6, 6);
+            if (diff.columns != 3 || diff.rows != 2) {
+                System.out.println("FAIL difficulty chips not 3+3");
+                failures++;
+            }
+            // wide sheet (tablet/landscape): single row again
+            if (UiSpec.chipLayout(528, 6, 6).rows != 1
+                    || UiSpec.chipLayout(300, 5, 3).rows != 1
+                    || UiSpec.chipLayout(300, 2, 7).rows != 1) {
+                System.out.println("FAIL wide chips should be one row");
+                failures++;
+            }
         }
 
         // ---- auto-X: derived eliminations from placed Mates ----
@@ -965,6 +1008,27 @@ public class TestHarness {
                     || restored[1][2] != Eliminations.MANUAL_X) {
                 System.out.println("FAIL drag stroke undo"); failures++;
             }
+            // v1.12 double-tap exits Draft (setting default ON):
+            // only intercepted in Draft + setting on; ghost commits,
+            // anything else just exits; normal gesture untouched.
+            if (DragStroke.doubleTapAction(true, true,
+                        Eliminations.DRAFT) != DragStroke.DT_COMMIT_GHOST
+                    || DragStroke.doubleTapAction(true, true,
+                        Eliminations.EMPTY) != DragStroke.DT_EXIT_ONLY
+                    || DragStroke.doubleTapAction(true, true,
+                        Eliminations.MANUAL_X) != DragStroke.DT_EXIT_ONLY
+                    || DragStroke.doubleTapAction(true, true,
+                        Eliminations.MATE) != DragStroke.DT_EXIT_ONLY
+                    || DragStroke.doubleTapAction(true, false,
+                        Eliminations.DRAFT) != DragStroke.DT_NORMAL
+                    || DragStroke.doubleTapAction(false, true,
+                        Eliminations.DRAFT) != DragStroke.DT_NORMAL
+                    || DragStroke.doubleTapAction(false, false,
+                        Eliminations.EMPTY) != DragStroke.DT_NORMAL) {
+                System.out.println("FAIL doubleTapAction");
+                failures++;
+            }
+            System.out.println("double-tap draft-exit tests done");
             System.out.println("drag erase tests done (pre-fix paintX "
                     + "validated: empty-only, drag-remove was broken)");
         }

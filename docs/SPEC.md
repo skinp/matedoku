@@ -1,6 +1,6 @@
 # Matedoku — Shared Specification
 
-**Status:** Draft 0.2 — target spec for Android + web parity (2026-12-11, updated for Android v1.11)
+**Status:** Draft 0.3 — target spec for Android + web parity (2026-12-11, updated for Android v1.12)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
 **Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
@@ -45,14 +45,21 @@ placed Mates count toward the win; draft ghosts never do (§6).
   blocked), the completion/result sheet can be reopened (e.g. via the game
   menu's "View result"), and sharing the result stays available — but
   there is **no replay and no manual restart of the Daily, solved or not**
-  (the game menu does not offer Restart in Daily mode). The one exception
+  (the game menu does not offer Restart in Daily mode). In the game menu,
+  Daily **hides** Restart and the grid-size/difficulty sections entirely
+  (hidden, not disabled — Endless-only controls must not be able to disturb
+  the daily slot); a solved daily shows a locked final-state card with
+  View result / Share. The one exception
   is a player-initiated stats reset (§11), which clears the solved-daily
   record and reopens today. A new local day always deals a brand-new daily,
   whether yesterday's was finished or not; a stale unfinished daily is
   discarded by rollover (and, per §11, not recorded as abandoned).
 - **Endless:** boards of 5×5–9×9, generated on demand, with an optional
   difficulty (grade) preference (§8). Endless level/size progression is
-  platform state; the rules, grades, and par times are shared. The current
+  platform state; the rules, grades, and par times are shared. **Level
+  numbers are internal only and must not be shown to the player** (menu,
+  completion, stats, share text): progression drives size/difficulty
+  bands and stats records, nothing player-facing. The current
   Endless board persists across mode switches and relaunches (§11.1) until
   the player explicitly discards it (New puzzle / Restart / size /
   difficulty change); a discarded board is not replayable, and discarding
@@ -129,6 +136,11 @@ Timer invariants, all modes:
   consequence of any kind.
 - Par is a property of the board (size × grade, §9), identical on both
   platforms; the chosen timer mode is a player setting.
+- **Display is countdown-to-par:** the board clock shows time *left to
+  par* while under par and `+` over-par time past it, and is labelled as
+  such (help text and accessibility description), so the number is never
+  mistaken for elapsed time. Completion deltas use the same wording
+  ("left under par" / "over par").
 
 ## 6. Draft mode
 
@@ -148,6 +160,15 @@ Draft mode lets the player sketch hypothetical placements before committing.
 - Draft mode is controlled by a **Settings toggle (enable/disable), default
   on**. When disabled, the Draft control is unavailable/hidden and no new
   ghosts can be placed.
+- **Draft signalling must be unmissable:** while Draft is active the board
+  carries a lavender dashed frame and a **DRAFT chip** in the info bar, in
+  addition to ghost rendering, so a draft tap can never be mistaken for a
+  real placement.
+- **Double-tap exits Draft**, controlled by a separate Settings toggle
+  ("Double-tap exits Draft"), **default on**. Double-tapping a ghost cell
+  commits that ghost under the normal placement rules and exits Draft;
+  double-tapping elsewhere just exits Draft with no mark left behind.
+  With the toggle off, double-taps behave as two ordinary draft taps.
 
 ## 7. Auto-X and manual X
 
@@ -471,6 +492,14 @@ marketing copy live in sheets/menus, not on the main screen.
   Mate on one block, "Matedoku" under/beside it — not an avatar-only logo.
   Any preview/mock board in branding or help must be a valid board (real
   contiguous regions, §1).
+- **Game menu sheet:** Frappé sheet; Daily hides Restart + size/difficulty
+  and shows a locked card once solved (§2); Endless shows icon action
+  cards (New puzzle / Restart / Pause) above size + difficulty chips.
+  Choice chips are single-line labels at equal height — never wrapped or
+  squeezed. No player-facing level numbers anywhere (§2).
+- **Help sheet:** structured and visual — mini-board diagram (valid board,
+  §1), gesture/hearts/tools icon rows, grade pills; short copy that
+  references the actual in-app elements, not a wall of text.
 - Accessibility: icon-only controls carry screen-reader labels; streak,
   hearts, and timer state are announced meaningfully even where the visual
   label is icon+number only.
@@ -479,13 +508,13 @@ marketing copy live in sheets/menus, not on the main screen.
   descriptor (§8), a **time-vs-par bar** with the under/over delta,
   hearts + hints + clean-solve indication, flame streak, logbook summary
   rows, and **Share** plus the mode's next action (Endless/Done after a
-  Daily; Done/Next level after Endless). Frappé palette, the §13 icon set,
+  Daily; Done/Next puzzle after Endless). Frappé palette, the §13 icon set,
   scrollable and responsive — not a title-plus-message text dump.
 - **Stats sheet:** brand header, progression rows (including abandoned
   and restarted counts), streak rows, charts (grade mastery, time-vs-par,
   daily calendar), mastery-by-grade and by-size rows, a recommendation,
   and **recent-board history rows** showing result label/icon (Solved /
-  Restarted / Abandoned, abandoned visually distinct), mode/level/date,
+  Restarted / Abandoned, abandoned visually distinct), mode/date (no level numbers, §2),
   grade, size, time vs par, hearts lost, hints, and drafts — structured
   rows, never a monospace text dump. The §11 data definitions are shared
   even where presentation richness differs (§12.2).
@@ -514,6 +543,15 @@ marketing copy live in sheets/menus, not on the main screen.
 
 ### Changelog
 
+- **Draft 0.3 (2026-12-11):** Encodes the Android v1.12 semantics: game
+  menu hides Restart + size/difficulty in Daily with a solved-daily locked
+  card, Endless icon action cards, Frappé sheets, single-line equal-height
+  chips (§§2, 13); no player-facing level numbers (§2); Help redesign with
+  mini-board diagram (§13); stats dashboard and completion-sheet redesign
+  with "left under par" labelling (§13); countdown-to-par timer display
+  (§5); Draft signalling (lavender dashed frame + DRAFT chip) and
+  double-tap-exits-Draft setting, default on (§6). No change to grades,
+  par, or daily seeding.
 - **Draft 0.2 (2026-12-11):** Encodes the Android v1.11 semantics: daily
   locks once solved with no manual Daily restart (§2); heart-exhaustion
   Try again/Zen restart recorded as restarted, no fail-lock (§3); drag
