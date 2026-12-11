@@ -1,0 +1,527 @@
+# Matedoku — Shared Specification
+
+**Status:** Draft 0.2 — target spec for Android + web parity (2026-12-11, updated for Android v1.11)
+**Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
+for the Matedoku Android app and the Matedoku web app (in-app Space).
+**Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
+notably `Puzzle.java`, `GameTimer.java`, `Eliminations.java`, `Stats.java`,
+`GameState.java`, `UiSpec.java`) where this document says "Android reference". The web app is
+reviewed separately; known web divergences are listed in §12 as convergence
+TODOs, not as spec.
+
+The key words **must**, **must not**, **should**, and **may** are normative.
+Anything not marked as a platform allowance (§12.2) is intended to behave
+identically on both platforms. Where the two apps currently differ, this
+document states the converged target, and §12 tracks the work to get there.
+
+---
+
+## 1. The game
+
+Matedoku is a Pawdoku/Meowdoku-style placement puzzle. The placed piece is a
+**Mate** (the Mate avatar head).
+
+- The board is an N×N grid divided into exactly **N colour regions**.
+- Every region is a single **contiguous, edge-connected** group of cells
+  (4-connectivity; diagonal-only contact does not connect a region).
+- The player must place **exactly one Mate per row, per column, and per
+  region** — N Mates total.
+- **No two Mates may touch**, including diagonally (all 8 neighbouring cells
+  of a Mate are forbidden for other Mates).
+- Every generated board has a **unique solution**. A board with zero or
+  multiple solutions must never be presented.
+- Board sizes: **5×5 through 9×9** in endless play; the **daily board is
+  always 7×7** (§10).
+
+A board is won when all N Mates are placed on the solution cells. Correctly
+placed Mates count toward the win; draft ghosts never do (§6).
+
+## 2. Modes
+
+- **Daily:** one 7×7 board per local calendar date, deterministically seeded
+  (§10) so every player on every platform gets the same board for the same
+  local date. **Once solved, the daily locks for the rest of that local
+  day**: the final board is shown locked (taps, hint, draft, and undo are
+  blocked), the completion/result sheet can be reopened (e.g. via the game
+  menu's "View result"), and sharing the result stays available — but
+  there is **no replay and no manual restart of the Daily, solved or not**
+  (the game menu does not offer Restart in Daily mode). The one exception
+  is a player-initiated stats reset (§11), which clears the solved-daily
+  record and reopens today. A new local day always deals a brand-new daily,
+  whether yesterday's was finished or not; a stale unfinished daily is
+  discarded by rollover (and, per §11, not recorded as abandoned).
+- **Endless:** boards of 5×5–9×9, generated on demand, with an optional
+  difficulty (grade) preference (§8). Endless level/size progression is
+  platform state; the rules, grades, and par times are shared. The current
+  Endless board persists across mode switches and relaunches (§11.1) until
+  the player explicitly discards it (New puzzle / Restart / size /
+  difficulty change); a discarded board is not replayable, and discarding
+  records the attempt (§11).
+- **Zen:** a modifier, not a separate board type. In Zen there is **no
+  strike pressure and no timer pressure**: wrong placements and hints cost
+  no hearts, and the timer accrues elapsed time for stats only, with no
+  timeout consequence (§§3–5).
+
+## 3. Hearts and strikes
+
+- The player starts each attempt with **3 hearts**.
+- Placing a Mate on a **wrong** cell costs **one heart** (a strike) and
+  leaves a **permanent red X** on that cell for the rest of the attempt.
+  The red X cannot be removed by tapping, undo, or clearing drafts; it is
+  cleared only when the attempt restarts.
+- **Heart exhaustion** (third strike, in Daily or Endless): a lose dialog
+  offers **Try again** or **Zen**. Either choice **restarts the same
+  board** — placements and red X marks cleared, hearts refilled to 3,
+  attempt counters and clock reset — and the exhausted attempt is recorded
+  in stats as **restarted** (§11). Choosing Zen restarts the board in Zen
+  mode. There is **no fail-lock**: retries are free and unlimited, and the
+  player keeps retrying the identical puzzle until it is solved (at which
+  point a Daily board locks, §2). Heart exhaustion does not change either
+  streak (§11): the daily streak is unaffected, and a restart leaves the
+  endless solve streak unchanged. The same restart-and-record rule applies
+  to a manual Restart in Endless (manual Restart is unavailable in Daily,
+  §2) and to hard-limit timer restarts (§5).
+- Restarting after strikes does **not** break the daily streak: eventually
+  solving the daily board counts for the streak regardless of how many
+  attempts it took.
+- Hints also cost hearts (§4) and count against the same pool; a hint that
+  spends the last heart is subject to the confirmation rule in §4 rather
+  than silently restarting the board.
+- A timeout in "timeout costs a strike" timer mode costs one heart (§5) and
+  follows the same third-strike restart rule.
+- **Zen:** no hearts are ever lost — wrong placements and hints are free and
+  there is no strike restart. (Mistakes may still be recorded in stats; see
+  §11 on clean solves.)
+
+## 4. Hints
+
+- A hint **reveals/glows a correct cell** (a solution cell not yet correctly
+  placed) so the player can place the Mate there.
+- A hint **costs one heart**; in Zen mode hints are **free**.
+- Re-tapping/re-requesting the **same** hint must **not** charge twice: the
+  charge is per distinct hinted cell per attempt, not per tap.
+- If a hint would spend the player's **last heart**, the app must ask for
+  **confirmation** before charging, making clear the consequence, so a stray
+  tap cannot end the attempt.
+- Hint usage is recorded in stats (§11); a solve using any hint is not a
+  clean solve.
+
+## 5. Timer and par
+
+Each board has a **par time** determined by size and grade (§9). Timer
+behaviour is configurable, with three modes:
+
+1. **Soft par** — passing par is only noted (overtime is shown); play
+   continues with no penalty.
+2. **Hard limit** — reaching par **restarts the board** (same puzzle, fresh
+   attempt).
+3. **Timeout costs a strike** — reaching par costs **one heart** (subject to
+   the third-strike restart rule, §3) and a fresh par window begins.
+
+Timer invariants, all modes:
+
+- The timer runs **only while the player is actively engaged with that
+  board**. It pauses when the app/page is backgrounded or hidden, while a
+  dialog/sheet is open, and on mode/board switch.
+- There is **no timeout consequence on an inactive board**: time away from a
+  board must never cause a strike, a restart, or lost hearts on return.
+- Elapsed time accrues for stats even in Zen mode, but Zen has no timeout
+  consequence of any kind.
+- Par is a property of the board (size × grade, §9), identical on both
+  platforms; the chosen timer mode is a player setting.
+
+## 6. Draft mode
+
+Draft mode lets the player sketch hypothetical placements before committing.
+
+- Draft placements are **ghosts**: visually distinct from real Mates
+  (translucent/ghosted rendering).
+- **Multiple draft ghosts may exist simultaneously**, including mutually
+  conflicting ones — drafts are a thinking tool, not a partial solution.
+- Each draft ghost shows **faint preview eliminations**: the cells it would
+  eliminate (row/column/region/touching, §7) are previewed in a style that is
+  **fainter and/or dashed**, clearly distinct from real auto-X marks.
+- A **clear-drafts** action removes all ghosts (and their previews) at once.
+- Drafts **never cost hearts**, are **never checked against the solution**,
+  and **never count toward the win**, the placed-Mate progress bubbles, or
+  auto-X derivation.
+- Draft mode is controlled by a **Settings toggle (enable/disable), default
+  on**. When disabled, the Draft control is unavailable/hidden and no new
+  ghosts can be placed.
+
+## 7. Auto-X and manual X
+
+- **Auto-X** marks are **derived**, not player state: an otherwise-empty cell
+  is auto-X when a correctly placed Mate eliminates it — same **row**, same
+  **column**, same **region**, or **touching** the Mate (including
+  diagonally).
+- Removing a Mate, or undoing its placement, **clears exactly those derived
+  marks no longer forced** by any remaining placed Mate. Auto-X is recomputed
+  from the current board; it is never stored as independent state.
+- **Manual X** marks placed by the player are player state and are
+  **preserved** across Mate placement/removal and undo of Mate placements;
+  auto-X derivation must never overwrite or erase a manual X.
+- **Tapping an auto-X cell is a safe no-op**: it must not place a Mate, cost
+  a heart, or convert the mark into a manual X by accident. (Deliberate
+  manual-X placement follows the normal cell-tap cycle on non-auto-X cells.)
+- Wrong-guess **red X** marks (§3) and **draft ghosts/previews** (§6) keep
+  their own rendering and are never reported or treated as auto-X.
+- Draft preview eliminations are fainter/dashed and distinct from auto-X
+  (§6); placing/removing a draft never changes real auto-X marks.
+- **Drag paint / drag erase:** dragging across cells paints or erases
+  manual X marks, with the stroke mode fixed by the **starting cell** for
+  the whole stroke: starting on a manual X **erases** manual X marks on
+  swiped cells; starting on an empty cell **paints** manual X marks;
+  starting on a Mate, red X, draft ghost, or auto-X cell starts **no
+  stroke**. A stroke never bakes auto-X into manual state (auto-X cells
+  crossed by a paint stroke stay derived, §7 above), never removes Mates,
+  red X, or drafts, and is **one undo step** for the whole stroke.
+
+## 8. Difficulty grades
+
+Boards are graded by the hardest reasoning technique a solver needs. The
+five grades, in order, are **Easy, Medium, Hard, Expert, Master**. The
+taxonomy is cumulative — each grade may use the techniques of the grades
+below it — and the boundaries are normative:
+
+| Grade | Required technique ceiling |
+|---|---|
+| **Easy** | Forced singles only (a row/column/region with one candidate cell left). |
+| **Medium** | Pointing/locking (region↔line interactions). |
+| **Hard** | Subsets / Hall sets / pigeonhole reasoning. **No arc consistency, zero hypotheticals.** |
+| **Expert** | Arc consistency / one-step lookahead. |
+| **Master** | Deep multi-step contradiction only — no lesser technique suffices. |
+
+Notes:
+
+- **Arc consistency belongs to Expert, not Hard.** A board that needs arc
+  consistency or any lookahead must not be labelled Hard.
+- **Master is reserved** for boards where deep multi-step contradiction is
+  genuinely required; a board solvable by one-step lookahead is Expert.
+- Easy–Hard must be solvable with **zero hypotheticals** (no guessing, no
+  trial placements).
+- Grade is a property of the generated board, computed by the grader, and
+  shown to the player (difficulty pill, §11/§13). The same board must grade
+  identically on both platforms; grader changes are spec changes (§14).
+- When the player sets a grade preference in endless play, generation is
+  generate-and-test toward that grade; if the attempt cap is hit, the
+  closest grade wins and the board is labelled with its **actual** grade,
+  never the requested one.
+- Grade *distribution* is a generator property, not a rule, but large
+  distribution differences between platforms are a convergence defect (§12):
+  e.g. Android's measured v1.4 distribution is Expert-majority (~45–65%),
+  Master ~20–37%, Hard ~4–8%, Medium ~4–11%, Easy ~0–1.5% (200 boards/size,
+  120 at 9×9). A platform where Master is far rarer is grading or generating
+  differently and must be reconciled.
+
+## 9. Par table
+
+Par time in **seconds** by board size (rows) and grade (columns). This table
+is the converged target (Android reference, `Puzzle.parSeconds`); it is
+monotone in both size and grade.
+
+| Size | Easy | Medium | Hard | Expert | Master |
+|---|---|---|---|---|---|
+| 5×5 | 90 | 105 | 120 | 150 | 180 |
+| 6×6 | 120 | 150 | 180 | 225 | 270 |
+| 7×7 | 180 | 225 | 270 | 330 | 405 |
+| 8×8 | 240 | 300 | 375 | 465 | 570 |
+| 9×9 | 300 | 390 | 480 | 600 | 825 |
+
+For reference, the daily board (7×7) pars are 3:00 / 3:45 / 4:30 / **5:30**
+(Expert) / 6:45. Par values feed the timer (§5) and time-vs-par stats
+(§11); a platform computing par by formula instead of this table is
+non-conformant (§12).
+
+## 10. Daily board seeding
+
+The daily board must be **bit-identical** on Android and web for the same
+local date. The Android reference algorithm is the spec:
+
+```
+dateInt = YYYY*10000 + MM*100 + DD        // player's local date
+seed    = splitmix64(dateInt XOR 0x4D415445444F4B55)
+                                          // 0x4D415445444F4B55 = "MATEDOKU" ASCII
+board   = generate(7, java.util.Random(seed))
+```
+
+`splitmix64` here is exactly the Android `Puzzle.dailySeed` function,
+including its initial golden-gamma add (all arithmetic is unsigned 64-bit
+wraparound; `>>>` is a logical shift):
+
+```
+z = (dateInt XOR 0x4D415445444F4B55) + 0x9E3779B97F4A7C15
+z = (z XOR (z >>> 30)) * 0xBF58476D1CE4E5B9
+z = (z XOR (z >>> 27)) * 0x94D049BB133111EB
+seed = z XOR (z >>> 31)
+```
+
+Generation order inside `generate(n, rng)` is part of the spec:
+
+```
+generate:  repeat { sol = randomSolution(n, rng)
+                    up to 60 attempts { region = growRegions(n, sol, rng)
+                                        if repairToUnique(n, region, sol, rng)
+                                            return board } }
+```
+
+i.e. **randomSolution → growRegions → repairToUnique**, with the same RNG
+call order, iteration order, and tie-breaking as the Android reference.
+Changing any of these changes the daily board and is a breaking spec change
+(§14).
+
+### 10.1 Replicating `java.util.Random` on the web
+
+The web implementation must replicate `java.util.Random` **exactly** — the
+documented 48-bit LCG and its derived-value algorithms — not approximate it
+with a different PRNG:
+
+- **Seeding:** `state = (seed XOR 0x5DEECE66D) AND ((1<<48) − 1)`.
+- **`next(bits)`:** `state = (state * 0x5DEECE66D + 0xB) AND ((1<<48) − 1)`;
+  return the top `bits` bits of the new state.
+- **`nextInt(bound)`:** for power-of-two bounds,
+  `(bound * next(31)) >> 31`; otherwise the rejection-sampling loop over
+  `next(31)` exactly as specified by the JDK (including its overflow-based
+  rejection condition). A naive `next(31) % bound` is **not** equivalent.
+- **`nextDouble()`:** `((next(26) << 27) + next(27)) / 2^53`.
+- **`Collections.shuffle(list, rng)`** (used by the generator): for
+  `i = size` down to `2`, swap element `i−1` with element `rng.nextInt(i)`.
+- 64-bit arithmetic (seed mixing, LCG state) must be exact — in JavaScript
+  this means `BigInt` or careful 48-bit-safe decomposition; plain `Number`
+  arithmetic silently loses low bits and will diverge.
+
+The generator's RNG surface is `nextInt(bound)`, `nextDouble()`, and
+shuffle; all three must match the JDK bit-for-bit, and the ported
+`randomSolution` / `growRegions` / `repairToUnique` must consume them in the
+identical order (including stable-sort behaviour where the reference relies
+on it).
+
+### 10.2 Golden test vectors (TODO)
+
+- [ ] Record **golden vectors** from the Android reference for a set of
+      sample dates (spanning month/year boundaries and a leap day): for each
+      date, the `dateInt`, the 64-bit `seed`, the full 7×7 **region map**,
+      and the **solution** (column per row).
+- [ ] Check the vectors into the repo (e.g. `docs/test-vectors/daily.json`)
+      and assert them in both platforms' test suites. A daily-board change
+      that is not an intentional, versioned spec change (§14) must fail CI.
+- [ ] Add unit vectors for the RNG port itself (seed → first N outputs of
+      `nextInt(bound)` for several bounds, `nextDouble()`, and a shuffle of
+      a known list), so RNG divergence is caught before board divergence.
+
+## 11. Stats
+
+Both platforms track the same stats model; presentation may differ, the data
+and definitions must not.
+
+- **Per-board log:** one record per finished/abandoned attempt capturing at
+  least: timestamp, mode (daily/endless, level where applicable), size,
+  grade, result (solved / restarted / abandoned), time, par, hearts lost,
+  hints spent, drafts used, strikes, restarts, and whether the solve was
+  **clean**.
+- **Clean solve:** solved with no hearts lost, no hints, and no mistakes.
+  (In Zen, mistakes can occur without hearts lost, so clean must check
+  mistakes explicitly, not just hearts.)
+- **Aggregates:** attempts, solves, clean solves, restarts, abandonments,
+  hearts/hints/drafts/strikes totals, total time, and **time-vs-par** (mean
+  of time/par over solved attempts; 1.00× = exactly par).
+- **Daily streak:** current and best. Solving the daily after any number
+  of heart-exhaustion/manual restarts counts (§3); the streak is about
+  solving on the day, not about solving first try. **Alive/missed rule:**
+  if yesterday's daily was solved and today's is still pending, the streak
+  is **alive** and displays its full count; solving today increments it
+  (today included). If a full local day passes with the daily unsolved,
+  the current streak is **0** — displays must normalize to 0 after a
+  missed day, never keep showing the stale count until the next solve.
+- **Endless solve streak:** solving an Endless board increments it by 1;
+  **abandoning** an Endless board (below) **resets it to 0**; a restart
+  (manual, heart-exhaustion, or hard-limit timer) leaves it **unchanged**.
+- **Abandoned recording:** explicitly discarding an Endless board — New
+  puzzle, size change, or difficulty change, including discarding the
+  saved Endless slot from the Daily screen — records the attempt once as
+  **abandoned** (an untouched attempt under 5 seconds is skipped, the
+  existing rule) and resets the endless streak. Restart records
+  **restarted** (same-board retry). **No recording** happens on relaunch,
+  on Daily↔Endless mode switch (the attempt is paused and restored,
+  §11.1), or for a solved board (never double-recorded). A Daily attempt
+  discarded by day rollover is **not** recorded (existing semantics);
+  only explicit Endless discards record abandoned.
+- **Mastery by grade:** per-grade solved/clean counts, clean %, solve %,
+  and time-vs-par.
+- **By-size breakdown:** per-size solved, solve %, average time, time-vs-par.
+- **History:** the per-board log is retained (capped on-device is acceptable)
+  and drives history/calendar views; aggregates are maintained independently
+  so capping the log does not lose totals.
+- **Personal reset:** a player-initiated "reset stats" clears stats, log,
+  and streaks but **keeps settings/preferences, any in-progress board, and
+  endless level progress** (Android reference behaviour). It must not delete
+  the current game or the player's place in endless mode. One deliberate
+  exception: reset clears the solved-daily record (and any solved saved
+  Daily slot), so **today's daily reopens** even if it was locked (§2).
+
+### 11.1 Persistence: dual-slot full-state restore
+
+Daily and Endless each own an independent **full-state snapshot slot**
+(Android reference: `savedDaily` / `savedEndless` preferences plus a
+`lastModeDaily` flag; the storage keys are platform detail, the behaviour
+is spec):
+
+- Switching Daily↔Endless — in-session or across relaunch — restores each
+  mode's **exact** board and state; relaunch returns to the **last-used
+  mode**. Quitting and returning to Endless shows the same board until an
+  explicit New puzzle / Restart / size / difficulty change discards it.
+- A slot persists: mode/level/difficulty preference/daily date, size and
+  grade, the full cell grid (manual X, Mates, red wrong-X, drafts),
+  hearts, active hint target, draft-mode toggle, manual-pause and
+  done/solved flags, board restart count, timer elapsed/remaining/
+  overtime/par, attempt counters (hearts lost, hints, drafts, strikes,
+  mistakes, actions) with a recorded flag, and the **full undo stack**.
+  Board identity is by deterministic regeneration (level + difficulty, or
+  daily date), so regions/solution are identical after restore. A solved
+  Daily slot restores as the locked final board (§2); pre-snapshot solves
+  reconstruct the locked board, recovering time/hearts/hints from the
+  stats log when present.
+- **Excluded** (derived or lifecycle, never persisted): placed-Mate count
+  (recounted from the grid), timer engagement timestamps (re-based on
+  resume so background time never counts, §5), dialog state, generation
+  state, and view/gesture state.
+- Snapshots are written on every mutation and on pause/backgrounding. A
+  **corrupt snapshot falls back to a fresh board** — never a partial
+  restore, never a crash. **Global settings win** over snapshot copies on
+  restore: a setting changed in one mode must not revert when switching
+  back. Saves predating snapshots migrate in place (Endless as before,
+  legacy drafts/timer restored on the fresh deal, stats untouched).
+- **Leaderboard (web only, §12.2):** opt-in only, and only **aggregates**
+  leave the device — never the per-board log. Android has no leaderboard
+  and stays fully offline.
+
+## 12. Known divergences and convergence TODOs
+
+### 12.1 Defects to converge (target = this spec)
+
+- [ ] **Daily board differs.** Web currently seeds the daily with
+      `hashSeed('matedoku-daily-YYYY-MM-DD')` + mulberry32, producing a
+      different board from Android for the same date. Converge web to §10
+      (splitmix64 + exact `java.util.Random` port + identical generation
+      order), gated by the golden vectors in §10.2.
+- [ ] **Par differs.** Web currently computes par by formula,
+      `round15(base[size] * mult[grade])` with base 5:90, 6:135, 7:180,
+      8:250, 9:330 and multipliers 1 / 1.3 / 1.65 / 2.05 / 2.5 — e.g. 7×7
+      Expert is 6:15 on web vs the spec/Android **5:30**. Replace the
+      formula with the §9 table on web.
+- [ ] **Grade distributions differ.** Web Master is rarer than Android's
+      measured distribution (§8). Reconcile grader/generator so the same
+      board grades the same and distributions are comparable; verify with a
+      shared corpus of generated boards graded by both implementations.
+- [ ] **Golden vectors missing.** Neither platform yet asserts §10.2 vectors;
+      add them before/with the web daily-seeding change so convergence is
+      provable, not eyeballed.
+- [ ] **Stats parity audit.** Confirm web records the full §11 per-board
+      field set (including drafts/strikes/restarts/clean) and that personal
+      reset on web preserves settings, in-progress board, and level
+      progress exactly as §11 requires.
+
+### 12.2 Intentional platform allowances (not defects)
+
+- **Web leaderboard + admin wipe:** web may offer an opt-in leaderboard
+  (aggregates only, §11) and an owner-only admin stats wipe. Android has
+  neither.
+- **Android fully offline:** the Android app requests **zero permissions**
+  and makes no network calls; it must stay that way. No spec feature may
+  require connectivity on Android.
+- **Web is the more evolved surface** (richer visuals, leaderboard) and
+  Android is the lightweight offline build — but core gameplay, grades, par,
+  daily board, and stats definitions are shared and must not drift. Visual
+  richness may differ; layout structure and iconography follow §13 on both.
+
+## 13. UI parity
+
+Both apps share a **board-first** layout. Selectors, help text, and
+marketing copy live in sheets/menus, not on the main screen.
+
+- **Top icon bar:** game pill (mode selector, e.g. Daily/Endless), **?**
+  (help), **trophy** (stats/leaderboard), **gear** (settings) — one
+  consistent Lucide-style outline icon set, one colour. The **trophy is not
+  gold/yellow**; it matches the other icons. The hint bulb must read as a
+  bulb (round glass, filament, screw base).
+- **Modest gap** under the top bar — present but minimal, not a giant void;
+  leftover height goes to breathing room around the board cluster, with the
+  action row anchored near the bottom.
+- **Info bar:** `timer · difficulty pill · size · flame + number`, in that
+  order. Difficulty pill and grid size (e.g. `7×7`) are **separate**
+  elements; the streak is a **flame icon + number** at the far right with no
+  "Streak" word (it reads like "strikes" next to hearts; screen-reader
+  labels still announce the daily streak). No repeated "Daily" text here
+  (the game pill carries it), no hearts or hit bubbles in the info bar.
+- **Board-attached strip** directly above the grid, aligned to the board's
+  width/edges with a tight gap to the board: **placed-Mate hit bubbles on
+  the left, hearts on the right**.
+- **Board:** front and centre at near-full width (capped on large screens so
+  tablets/desktop don't balloon it; desktop browser may expand only on
+  clearly non-mobile viewports).
+- **Bottom action row:** **Undo / Hint / Draft** only, near the bottom,
+  finger-sized targets (≥48dp-equivalent).
+- **Responsive/fluid:** layout adapts across aspect ratios (~2:1 to ~3:1
+  phones, tablets/foldables, landscape, desktop) with safe-area insets;
+  landscape may move chrome to a side rail. The Android reference formulas
+  are in `UiSpec.java` (unit-scaled chrome, 660dp board cap, 45/55 leftover
+  split); web should match the structure and proportions.
+- **Theme:** Catppuccin **Frappé** palette on both platforms.
+- **Logo:** coloured irregular region blocks (3×3 block motif) with a tiny
+  Mate on one block, "Matedoku" under/beside it — not an avatar-only logo.
+  Any preview/mock board in branding or help must be a valid board (real
+  contiguous regions, §1).
+- Accessibility: icon-only controls carry screen-reader labels; streak,
+  hearts, and timer state are announced meaningfully even where the visual
+  label is icon+number only.
+- **Completion sheet** (same design for Daily and Endless, reopenable for
+  a locked Daily): brand/logo, headline, grade pill with its technique
+  descriptor (§8), a **time-vs-par bar** with the under/over delta,
+  hearts + hints + clean-solve indication, flame streak, logbook summary
+  rows, and **Share** plus the mode's next action (Endless/Done after a
+  Daily; Done/Next level after Endless). Frappé palette, the §13 icon set,
+  scrollable and responsive — not a title-plus-message text dump.
+- **Stats sheet:** brand header, progression rows (including abandoned
+  and restarted counts), streak rows, charts (grade mastery, time-vs-par,
+  daily calendar), mastery-by-grade and by-size rows, a recommendation,
+  and **recent-board history rows** showing result label/icon (Solved /
+  Restarted / Abandoned, abandoned visually distinct), mode/level/date,
+  grade, size, time vs par, hearts lost, hints, and drafts — structured
+  rows, never a monospace text dump. The §11 data definitions are shared
+  even where presentation richness differs (§12.2).
+
+## 14. Versioning and spec change process
+
+- This document is versioned (`Draft 0.1`, then `1.0` at first converged
+  release). Every change bumps the version and adds a changelog entry below
+  with date, author, and rationale.
+- **Breaking changes** — anything that changes the daily board for a given
+  date (seeding, RNG, generation order), redefines a grade boundary, changes
+  par values, or changes hearts/hint/timer rules — require: (1) explicit
+  sign-off from the project owner, (2) updated golden vectors (§10.2) in the
+  same change, and (3) both platforms updated together, or the divergence
+  recorded in §12.1 with a TODO until they are.
+- **Non-breaking changes** (clarifications, new optional stats fields, UI
+  polish within §13) still go through this document first: spec change
+  lands, then code follows on both platforms. Code must not silently drift
+  ahead of the spec; if implementation reality and this document disagree,
+  one of them is a bug — fix the wrong one and note it in the changelog.
+- Platform allowances (§12.2) are the only sanctioned divergences. Adding a
+  new allowance is a spec change; an unlisted divergence is a defect.
+- Test obligations: golden daily vectors (§10.2), a shared grading corpus
+  (§12.1), and par-table assertions on both platforms are part of "done" for
+  any change touching §§8–10.
+
+### Changelog
+
+- **Draft 0.2 (2026-12-11):** Encodes the Android v1.11 semantics: daily
+  locks once solved with no manual Daily restart (§2); heart-exhaustion
+  Try again/Zen restart recorded as restarted, no fail-lock (§3); drag
+  paint/erase strokes (§7); abandoned recording, endless-streak reset on
+  abandon, and daily-streak alive/missed-day rules (§11); dual-slot
+  full-state persistence (§11.1); completion-sheet and stats-sheet design
+  (§13). No change to grades, par, or daily seeding.
+- **Draft 0.1 (2026-12-11):** Initial shared spec. Encodes Android-reference
+  rules, grades, par table, and daily seeding; lists known web divergences
+  (daily seeding/PRNG, par formula, grade distribution) as convergence
+  TODOs. Web review runs separately.

@@ -1,0 +1,1188 @@
+import com.pawdoku.app.Puzzle;
+import com.pawdoku.app.Stats;
+import com.pawdoku.app.GameTimer;
+import com.pawdoku.app.UiSpec;
+import com.pawdoku.app.Eliminations;
+import com.pawdoku.app.HintPolicy;
+import com.pawdoku.app.UndoStack;
+import com.pawdoku.app.AttemptTracker;
+import com.pawdoku.app.GameState;
+import com.pawdoku.app.DragStroke;
+import java.util.Arrays;
+import java.util.Random;
+
+public class TestHarness {
+    public static void main(String[] args) {
+        int failures = 0;
+        for (int n = 5; n <= 9; n++) {
+            int trials = (n == 9) ? 300 : 200;
+            long[] times = new long[trials];
+            for (int i = 0; i < trials; i++) {
+                Random rng = new Random(1234567L + n * 100000L + i);
+                long t0 = System.nanoTime();
+                Puzzle p = Puzzle.generate(n, rng);
+                times[i] = System.nanoTime() - t0;
+                // exactly one solution, and it is the intended one
+                int[] found = new int[n];
+                int count = Puzzle.countSolutions(n, p.region, 2, found);
+                if (count != 1) { System.out.println("FAIL n=" + n + " seed=" + i + " count=" + count); failures++; }
+                if (!Arrays.equals(found, p.solutionCol)) { System.out.println("FAIL n=" + n + " seed=" + i + " solution mismatch"); failures++; }
+                if (!p.solutionValid()) { System.out.println("FAIL n=" + n + " seed=" + i + " invalid solution"); failures++; }
+                // every region non-empty, all cells assigned
+                boolean[] seen = new boolean[n];
+                for (int r = 0; r < n; r++) for (int c = 0; c < n; c++) {
+                    if (p.region[r][c] < 0 || p.region[r][c] >= n) { System.out.println("FAIL unassigned cell"); failures++; }
+                    else seen[p.region[r][c]] = true;
+                }
+                for (boolean s : seen) if (!s) { System.out.println("FAIL empty region n=" + n); failures++; }
+                // every region is one contiguous edge-connected group
+                for (int g = 0; g < n; g++) {
+                    int total = 0, sr = -1, sc = -1;
+                    for (int r = 0; r < n; r++) for (int c = 0; c < n; c++)
+                        if (p.region[r][c] == g) { total++; sr = r; sc = c; }
+                    boolean[][] vis = new boolean[n][n];
+                    java.util.ArrayDeque<int[]> stack = new java.util.ArrayDeque<>();
+                    stack.push(new int[]{sr, sc}); vis[sr][sc] = true;
+                    int reached = 0;
+                    while (!stack.isEmpty()) {
+                        int[] cur = stack.pop(); reached++;
+                        int[][] nb = {{cur[0]-1,cur[1]},{cur[0]+1,cur[1]},{cur[0],cur[1]-1},{cur[0],cur[1]+1}};
+                        for (int[] q : nb)
+                            if (q[0] >= 0 && q[0] < n && q[1] >= 0 && q[1] < n
+                                    && !vis[q[0]][q[1]] && p.region[q[0]][q[1]] == g) {
+                                vis[q[0]][q[1]] = true; stack.push(q);
+                            }
+                    }
+                    if (reached != total) {
+                        System.out.println("FAIL region not contiguous n=" + n + " g=" + g);
+                        failures++;
+                    }
+                }
+            }
+            Arrays.sort(times);
+            System.out.printf("n=%d trials=%d gen ms: median=%.2f p95=%.2f max=%.2f%n",
+                    n, trials, times[trials/2]/1e6, times[(int)(trials*0.95)]/1e6, times[trials-1]/1e6);
+        }
+        // level determinism + progression
+        for (int level : new int[]{1, 20, 21, 40, 41, 60, 61, 80, 81, 500}) {
+            Puzzle a = Puzzle.forLevel(level), b = Puzzle.forLevel(level);
+            if (!Arrays.deepEquals(a.region, b.region) || !Arrays.equals(a.solutionCol, b.solutionCol)) {
+                System.out.println("FAIL determinism level " + level); failures++;
+            }
+            System.out.println("level " + level + " -> " + a.n + "x" + a.n);
+        }
+        // five-grade distribution + recalibrated technique invariants:
+        // Easy = tier 1 only; Medium = tier 2 max; Hard = tier 3 subsets
+        // ONLY (no arc, zero hypotheticals); Expert = tier 4 arc required,
+        // no deep contradiction; Master = deep contradiction (stall).
+        for (int n = 5; n <= 9; n++) {
+            int trials = 120;
+            int[] g = new int[6];
+            for (int i = 0; i < trials; i++) {
+                Puzzle p = Puzzle.generate(n, new Random(777000L + n * 10000L + i));
+                int gr = p.grade();
+                g[gr]++;
+                if (gr < Puzzle.GRADE_MASTER && p.gradeGuesses != 0) {
+                    System.out.println("FAIL contradiction below Master n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_MASTER && p.gradeGuesses < 1) {
+                    System.out.println("FAIL Master without contradiction n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_EASY && p.gradeMaxTier != 1) {
+                    System.out.println("FAIL Easy used tier>1 n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_MEDIUM && p.gradeMaxTier != 2) {
+                    System.out.println("FAIL Medium maxTier!=2 n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_HARD && (p.gradeMaxTier != 3
+                        || p.gradeTier4Elims != 0 || p.gradeGuesses != 0)) {
+                    System.out.println("FAIL Hard used arc/hypothetical n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_EXPERT && (p.gradeMaxTier != 4
+                        || p.gradeTier4Elims == 0 || p.gradeGuesses != 0)) {
+                    System.out.println("FAIL Expert not arc-only n=" + n); failures++;
+                }
+                if (gr <= Puzzle.GRADE_HARD && p.gradeTier4Elims != 0) {
+                    System.out.println("FAIL arc below Expert n=" + n); failures++;
+                }
+            }
+            System.out.printf("grade dist n=%d: Easy=%d Medium=%d Hard=%d Expert=%d Master=%d (of %d)%n",
+                    n, g[1], g[2], g[3], g[4], g[5], trials);
+            // Easy/Medium naturally rare; Expert and Master must occur at
+            // every size (Hard subsets-only may be rare at some sizes).
+            if (g[4] == 0 || g[5] == 0) {
+                System.out.println("FAIL common grade missing at n=" + n); failures++;
+            }
+        }
+        // difficulty targeting: accuracy + timing, incl. worst case Hard 9x9
+        // (level 81+ is 9x9; level 41 is 7x7; level 1 is 5x5)
+        int[][] targetCases = {{1, 1}, {1, 5}, {41, 2}, {41, 4}, {41, 5},
+                {81, 3}, {81, 4}, {81, 5}, {200, 5}};
+        for (int[] tc : targetCases) {
+            int level = tc[0], pref = tc[1], reps = 5, hits = 0;
+            long[] times = new long[reps];
+            for (int i = 0; i < reps; i++) {
+                long t0 = System.nanoTime();
+                Puzzle p = Puzzle.forLevel(level + i * 1000, pref);
+                times[i] = System.nanoTime() - t0;
+                if (p.grade() == pref) hits++;
+                if (Puzzle.countSolutions(p.n, p.region, 2, null) != 1) {
+                    System.out.println("FAIL targeted board not unique"); failures++;
+                }
+            }
+            Arrays.sort(times);
+            System.out.printf("target level=%d pref=%s hits=%d/%d gen+grade ms: median=%.0f max=%.0f%n",
+                    level, Puzzle.gradeName(pref), hits, reps,
+                    times[reps / 2] / 1e6, times[reps - 1] / 1e6);
+        }
+        // determinism per (level, preference); Any == legacy forLevel
+        for (int pref = 0; pref <= 5; pref++) {
+            Puzzle a = Puzzle.forLevel(41, pref), b = Puzzle.forLevel(41, pref);
+            if (!Arrays.deepEquals(a.region, b.region)) {
+                System.out.println("FAIL pref determinism pref=" + pref); failures++;
+            }
+        }
+        if (!Arrays.deepEquals(Puzzle.forLevel(41, 0).region, Puzzle.forLevel(41).region)) {
+            System.out.println("FAIL Any != legacy board"); failures++;
+        }
+        // par table sanity: monotone in size and grade, endpoints as specified
+        if (Puzzle.parSeconds(5, 1) != 90 || Puzzle.parSeconds(9, 5) != 825
+                || Puzzle.parSeconds(7, 2) != 225 || Puzzle.parSeconds(9, 3) != 480) {
+            System.out.println("FAIL par endpoints"); failures++;
+        }
+        for (int n = 5; n <= 9; n++)
+            for (int g = 1; g < 5; g++)
+                if (Puzzle.parSeconds(n, g) >= Puzzle.parSeconds(n, g + 1)) {
+                    System.out.println("FAIL par not monotone in grade"); failures++;
+                }
+        for (int g = 1; g <= 5; g++)
+            for (int n = 5; n < 9; n++)
+                if (Puzzle.parSeconds(n, g) >= Puzzle.parSeconds(n + 1, g)) {
+                    System.out.println("FAIL par not monotone in size"); failures++;
+                }
+
+        // ---- stats aggregation: synthetic records ----
+        {
+            Stats.Aggregates agg = new Stats.Aggregates();
+            agg.legacySolved = 7;
+            long t = 1_700_000_000_000L;
+            // Master clean solve at half par, then Master solve w/ hint at par,
+            // a restarted attempt (streak unchanged), an Easy clean solve,
+            // an abandoned board (streak breaks), then two Hard solves.
+            agg.add(new Stats.Record(t, "endless", 81, 9, 5, Stats.RESULT_SOLVED,
+                    300_000, 600_000, 0, 0, 4, 0, 0, true));
+            agg.add(new Stats.Record(t + 1, "endless", 82, 9, 5, Stats.RESULT_SOLVED,
+                    600_000, 600_000, 1, 1, 2, 1, 0, false));
+            agg.add(new Stats.Record(t + 2, "endless", 83, 9, 5, Stats.RESULT_RESTARTED,
+                    120_000, 600_000, 3, 0, 0, 3, 0, false));
+            if (agg.currentStreak != 2 || agg.bestStreak != 2) {
+                System.out.println("FAIL streak after restart cur=" + agg.currentStreak); failures++;
+            }
+            agg.add(new Stats.Record(t + 3, "endless", 3, 5, 1, Stats.RESULT_SOLVED,
+                    45_000, 90_000, 0, 0, 0, 0, 0, true));
+            agg.add(new Stats.Record(t + 4, "endless", 84, 9, 4, Stats.RESULT_ABANDONED,
+                    60_000, 540_000, 0, 0, 1, 0, 0, false));
+            if (agg.currentStreak != 0 || agg.bestStreak != 3) {
+                System.out.println("FAIL streak after abandon cur=" + agg.currentStreak
+                        + " best=" + agg.bestStreak); failures++;
+            }
+            agg.add(new Stats.Record(t + 5, "endless", 50, 7, 3, Stats.RESULT_SOLVED,
+                    450_000, 300_000, 2, 0, 0, 2, 1, false));
+            agg.add(new Stats.Record(t + 6, "endless", 51, 7, 3, Stats.RESULT_SOLVED,
+                    150_000, 300_000, 0, 0, 0, 0, 0, true));
+
+            if (agg.totalSolved() != 5 + 7) { System.out.println("FAIL totalSolved"); failures++; }
+            if (agg.overall.attempts != 7 || agg.overall.solved != 5
+                    || agg.overall.clean != 3 || agg.overall.restarted != 1
+                    || agg.overall.abandoned != 1) {
+                System.out.println("FAIL overall bucket"); failures++;
+            }
+            Stats.Bucket master = agg.byGrade[5];
+            if (master.solved != 2 || master.clean != 1
+                    || Math.abs(master.cleanRate() - 0.5) > 1e-9
+                    || Math.abs(master.solveRate() - 2.0 / 3) > 1e-9
+                    || Math.abs(master.avgTimeVsPar() - 0.75) > 1e-9) {
+                System.out.println("FAIL master bucket cleanRate=" + master.cleanRate()
+                        + " solveRate=" + master.solveRate()
+                        + " vsPar=" + master.avgTimeVsPar()); failures++;
+            }
+            Stats.Bucket hard = agg.byGrade[3];
+            if (Math.abs(hard.avgTimeVsPar() - 1.0) > 1e-9
+                    || hard.avgSolveMs() != 300_000) {
+                System.out.println("FAIL hard vsPar/avg"); failures++;
+            }
+            if (agg.bySize[9 - 5].attempts != 4 || agg.bySize[5 - 5].solved != 1
+                    || agg.bySize[7 - 5].solved != 2) {
+                System.out.println("FAIL bySize buckets"); failures++;
+            }
+            if (agg.firstMasterClear != t || agg.firstCleanMaster != t
+                    || agg.firstCleanSolve != t) {
+                System.out.println("FAIL milestones"); failures++;
+            }
+            if (agg.currentStreak != 2) { System.out.println("FAIL final streak"); failures++; }
+            // encode/decode round-trip preserves everything
+            Stats.Aggregates back = Stats.Aggregates.decode(agg.encode());
+            if (back.overall.attempts != 7 || back.byGrade[5].solved != 2
+                    || back.legacySolved != 7 || back.bestStreak != 3
+                    || back.firstCleanMaster != t
+                    || Math.abs(back.byGrade[5].avgTimeVsPar() - 0.75) > 1e-9) {
+                System.out.println("FAIL aggregates round-trip"); failures++;
+            }
+            // recommendation: 5 clean-ish Master solves -> top-of-ladder note
+            Stats.Aggregates rec = new Stats.Aggregates();
+            for (int i = 0; i < 5; i++)
+                rec.add(new Stats.Record(t + i, "endless", 90, 9, 5,
+                        Stats.RESULT_SOLVED, 1000, 1000, 0, 0, 0, 0, 0, true));
+            if (rec.recommendation() == null
+                    || !rec.recommendation().contains("Master")) {
+                System.out.println("FAIL recommendation"); failures++;
+            }
+            // log append/parse + cap
+            String log = "";
+            for (int i = 0; i < Stats.LOG_CAP + 25; i++)
+                log = Stats.appendToLog(log, new Stats.Record(t + i, "endless",
+                        i, 7, 3, Stats.RESULT_SOLVED, 1000, 2000, 0, 0, 0, 0, 0, true));
+            java.util.List<Stats.Record> parsed = Stats.parseLog(log);
+            if (parsed.size() != Stats.LOG_CAP
+                    || parsed.get(0).level != 25
+                    || parsed.get(parsed.size() - 1).level != Stats.LOG_CAP + 24) {
+                System.out.println("FAIL log cap size=" + parsed.size()); failures++;
+            }
+            if (Stats.parseLog("garbage\n\n1,2,3").size() != 0) {
+                System.out.println("FAIL corrupt log lines not skipped"); failures++;
+            }
+            System.out.println("stats tests done");
+        }
+
+        // ---- stats reset: aggregates/records/streaks cleared,
+        // settings + level preserved ----
+        {
+            long t = 1_700_000_000_000L;
+            Stats.Aggregates agg = new Stats.Aggregates();
+            agg.legacySolved = 11;
+            String log = "";
+            Stats.Record[] seed = {
+                    new Stats.Record(t, "daily", 20261211, 7, 4,
+                            Stats.RESULT_SOLVED, 240_000, 330_000,
+                            0, 0, 2, 0, 0, true),
+                    new Stats.Record(t + 1, "endless", 81, 9, 5,
+                            Stats.RESULT_SOLVED, 500_000, 825_000,
+                            1, 1, 3, 1, 0, false),
+                    new Stats.Record(t + 2, "endless", 82, 9, 5,
+                            Stats.RESULT_ABANDONED, 60_000, 825_000,
+                            2, 0, 0, 2, 1, false),
+            };
+            for (Stats.Record r : seed) {
+                agg.add(r);
+                log = Stats.appendToLog(log, r);
+            }
+            if (agg.overall.attempts != 3 || agg.bestStreak != 2
+                    || Stats.parseLog(log).size() != 3) {
+                System.out.println("FAIL reset seed"); failures++;
+            }
+
+            // Simulate the SharedPreferences map MainActivity edits:
+            // remove exactly Stats.RESET_PREF_KEYS, then store the empty
+            // aggregate + completed=0. Everything else must survive.
+            java.util.Map<String, Object> prefs =
+                    new java.util.HashMap<>();
+            prefs.put("level", 83);
+            prefs.put("zen", true);
+            prefs.put("diffPref", 4);
+            prefs.put("timerMode", 2);
+            prefs.put("draftEnabled", false);
+            prefs.put("statsAgg", agg.encode());
+            prefs.put("statsLog", log);
+            prefs.put("completed", 13);
+            prefs.put("dailyStreak", 6);
+            prefs.put("dailyBestStreak", 9);
+            prefs.put("lastDailyDone", 20261211);
+
+            agg.reset();
+            for (String key : Stats.RESET_PREF_KEYS) prefs.remove(key);
+            prefs.put("statsAgg", agg.encode());
+            prefs.put("completed", 0);
+            log = ""; // statsLog key removed above
+
+            if (agg.overall.attempts != 0 || agg.overall.solved != 0
+                    || agg.overall.clean != 0 || agg.totalSolved() != 0
+                    || agg.currentStreak != 0 || agg.bestStreak != 0
+                    || agg.legacySolved != 0
+                    || agg.firstCleanSolve != 0
+                    || agg.firstMasterClear != 0
+                    || agg.firstCleanMaster != 0
+                    || agg.recommendation() != null) {
+                System.out.println("FAIL reset aggregates"); failures++;
+            }
+            for (int g = 1; g <= 5; g++) {
+                Stats.Bucket b = agg.byGrade[g];
+                if (b.attempts != 0 || b.solved != 0 || b.clean != 0
+                        || b.heartsLost != 0 || b.hints != 0
+                        || b.solveRate() != 0 || b.cleanRate() != 0
+                        || b.avgTimeVsPar() != 0) {
+                    System.out.println("FAIL reset grade bucket " + g);
+                    failures++;
+                }
+            }
+            for (Stats.Bucket b : agg.bySize) {
+                if (b.attempts != 0 || b.solved != 0) {
+                    System.out.println("FAIL reset size bucket"); failures++;
+                }
+            }
+            Stats.Aggregates decoded =
+                    Stats.Aggregates.decode((String) prefs.get("statsAgg"));
+            if (decoded.overall.attempts != 0 || decoded.totalSolved() != 0
+                    || Stats.parseLog(log).size() != 0
+                    || prefs.containsKey("statsLog")
+                    || prefs.containsKey("dailyStreak")
+                    || prefs.containsKey("dailyBestStreak")
+                    || prefs.containsKey("lastDailyDone")
+                    || !Integer.valueOf(0).equals(prefs.get("completed"))) {
+                System.out.println("FAIL reset persisted state"); failures++;
+            }
+            if (!Integer.valueOf(83).equals(prefs.get("level"))
+                    || !Boolean.TRUE.equals(prefs.get("zen"))
+                    || !Integer.valueOf(4).equals(prefs.get("diffPref"))
+                    || !Integer.valueOf(2).equals(prefs.get("timerMode"))
+                    || !Boolean.FALSE.equals(prefs.get("draftEnabled"))) {
+                System.out.println("FAIL reset preserved settings/level");
+                failures++;
+            }
+            System.out.println("stats reset tests done");
+        }
+
+        // ---- timer engagement: only runs while actively engaged ----
+        {
+            GameTimer gt = new GameTimer();
+            long now = 1_000_000L;
+            gt.reset(60_000, now);
+            gt.resume(now);
+            // 30s active play
+            if (gt.tick(now + 30_000, false, 1) != GameTimer.EVENT_NONE
+                    || gt.remainingMs != 30_000 || gt.elapsedMs != 30_000) {
+                System.out.println("FAIL timer active tick"); failures++;
+            }
+            // backgrounded for 10 minutes: paused, no advance, no expiry
+            gt.pause(now + 30_000);
+            if (gt.tick(now + 630_000, false, 1) != GameTimer.EVENT_NONE
+                    || gt.remainingMs != 30_000 || gt.elapsedMs != 30_000) {
+                System.out.println("FAIL timer advanced while paused"); failures++;
+            }
+            // resume: paused interval never counts; hard expiry only on
+            // an active tick past par, and fires exactly once
+            gt.resume(now + 630_000);
+            if (gt.tick(now + 659_000, false, 1) != GameTimer.EVENT_NONE
+                    || gt.remainingMs != 1_000) {
+                System.out.println("FAIL timer resume re-base"); failures++;
+            }
+            if (gt.tick(now + 661_000, false, 1) != GameTimer.EVENT_HARD_EXPIRY
+                    || gt.tick(now + 662_000, false, 1) != GameTimer.EVENT_NONE) {
+                System.out.println("FAIL hard expiry once"); failures++;
+            }
+            // soft par: overtime event once, remaining goes negative
+            gt.reset(10_000, now); gt.resume(now);
+            if (gt.tick(now + 15_000, false, 0) != GameTimer.EVENT_SOFT_EXPIRY
+                    || !gt.overtime || gt.remainingMs != -5_000
+                    || gt.tick(now + 20_000, false, 0) != GameTimer.EVENT_NONE
+                    || gt.remainingMs != -10_000) {
+                System.out.println("FAIL soft overtime"); failures++;
+            }
+            // strike mode: event, refill, event again next window
+            gt.reset(10_000, now); gt.resume(now);
+            if (gt.tick(now + 11_000, false, 2) != GameTimer.EVENT_STRIKE_EXPIRY) {
+                System.out.println("FAIL strike expiry"); failures++;
+            }
+            gt.refill(now + 11_000);
+            if (gt.remainingMs != 10_000 || gt.overtime
+                    || gt.tick(now + 22_000, false, 2) != GameTimer.EVENT_STRIKE_EXPIRY) {
+                System.out.println("FAIL strike refill"); failures++;
+            }
+            // zen: elapsed accrues, countdown never moves, never expires
+            gt.reset(10_000, now); gt.resume(now);
+            if (gt.tick(now + 999_000, true, 1) != GameTimer.EVENT_NONE
+                    || gt.remainingMs != 10_000 || gt.elapsedMs != 999_000) {
+                System.out.println("FAIL zen timer"); failures++;
+            }
+            // per-board preservation round-trip (switch away and back)
+            gt.reset(600_000, now); gt.resume(now);
+            gt.tick(now + 123_000, false, 0);
+            long[] st = GameTimer.decodeState(gt.encodeState());
+            GameTimer back = new GameTimer();
+            back.restore(600_000, st[0], st[1], st[2] == 1, now + 5_000_000);
+            back.resume(now + 5_000_000);
+            if (back.elapsedMs != 123_000 || back.remainingMs != 477_000
+                    || back.tick(now + 5_001_000, false, 0) != GameTimer.EVENT_NONE
+                    || back.elapsedMs != 124_000) {
+                System.out.println("FAIL timer state preservation"); failures++;
+            }
+            if (GameTimer.decodeState("junk") != null) {
+                System.out.println("FAIL timer decode junk"); failures++;
+            }
+            System.out.println("timer tests done");
+        }
+
+        // ---- daily board: deterministic per date, 7x7, unique solution ----
+        {
+            Puzzle d1 = Puzzle.forDaily(20261211), d2 = Puzzle.forDaily(20261211);
+            Puzzle d3 = Puzzle.forDaily(20261212);
+            if (d1.n != 7 || !Arrays.deepEquals(d1.region, d2.region)
+                    || !Arrays.equals(d1.solutionCol, d2.solutionCol)) {
+                System.out.println("FAIL daily determinism"); failures++;
+            }
+            if (Arrays.deepEquals(d1.region, d3.region)) {
+                System.out.println("FAIL daily same board two days"); failures++;
+            }
+            if (Puzzle.countSolutions(7, d1.region, 2, null) != 1) {
+                System.out.println("FAIL daily not unique"); failures++;
+            }
+            if (Puzzle.dailySeed(20261211) == Puzzle.dailySeed(20261212)) {
+                System.out.println("FAIL daily seed collision"); failures++;
+            }
+            System.out.println("daily tests done, 2026-12-11 grade="
+                    + Puzzle.gradeName(d1.grade()));
+        }
+        // ---- v1.8 hybrid B+C board-first UI spec ----
+        {
+            // Representative devices: small 16:9, tall 20:9, very tall
+            // ~3:1, tablet portrait, landscape phone, small landscape,
+            // foldable-ish square. Layout must fit without overlap,
+            // touch targets >= 48dp, board as large as geometry allows.
+            int[][] sizes = {{360, 640}, {412, 915}, {412, 1236},
+                    {800, 1280}, {915, 412}, {640, 360}, {700, 700},
+                    {320, 568}};
+            for (int[] wh : sizes) {
+                UiSpec.Layout l = UiSpec.layout(wh[0], wh[1]);
+                System.out.printf(
+                        "layout %dx%d %s unit=%.2f icon=%d top=%d "
+                        + "info=%d strip=%d+%d bottom=%d pad=%d rail=%d "
+                        + "board=%d gaps=%d/%d/%d (%.0f%% w, %.0f%% h)%n",
+                        wh[0], wh[1], l.landscape ? "land" : "port",
+                        l.unit, l.iconButtonDp, l.topBarDp, l.statusRowDp,
+                        l.boardStripDp, l.stripBoardGapDp,
+                        l.bottomBarDp, l.sidePaddingDp, l.railDp,
+                        l.boardSideDp, l.topGapDp, l.statusBoardGapDp,
+                        l.boardBottomGapDp, l.boardWidthFraction() * 100,
+                        l.boardHeightFraction() * 100);
+                if (l.iconButtonDp < 52 || l.bottomBarDp < 52) {
+                    System.out.println("FAIL touch target " + wh[0]);
+                    failures++;
+                }
+                if (l.boardSideDp <= 0 || l.boardSideDp > UiSpec.MAX_BOARD_DP) {
+                    System.out.println("FAIL board size " + wh[0]);
+                    failures++;
+                }
+                if (!l.landscape) {
+                    if (l.boardSideDp + 2 * l.sidePaddingDp > wh[0]
+                            || l.boardSideDp + l.chromeHeightDp() > wh[1]) {
+                        System.out.println("FAIL portrait overflow " + wh[0]);
+                        failures++;
+                    }
+                    // board eased off the edges, ~92-94% of width
+                    // on phones (not the old edge-hugging ~96%)
+                    if (wh[0] <= 500 && (l.boardWidthFraction() < 0.90
+                            || l.boardWidthFraction() > 0.95)) {
+                        System.out.println("FAIL board width " + wh[0]);
+                        failures++;
+                    }
+                    // v1.8: top gap present but modest (12-20dp,
+                    // never giant), strip attached tight to board,
+                    // breathing room info->strip and board->actions
+                    // (largest gap board->actions on tall screens),
+                    // whole column exactly accounts for the height
+                    if (l.sectionGapDp < 14
+                            || l.topGapDp < 12 || l.topGapDp > 20
+                            || l.boardStripDp < 28
+                            || l.stripBoardGapDp < 5
+                            || l.stripBoardGapDp > 9
+                            || l.statusBoardGapDp < l.sectionGapDp
+                            || l.boardBottomGapDp < l.sectionGapDp) {
+                        System.out.println("FAIL gaps " + wh[0]);
+                        failures++;
+                    }
+                    int accounted = l.topBarDp + l.topGapDp
+                            + l.statusRowDp + l.statusBoardGapDp
+                            + l.boardStripDp + l.stripBoardGapDp
+                            + l.boardSideDp + l.boardBottomGapDp
+                            + l.bottomBarDp + 12;
+                    if (accounted != wh[1]) {
+                        System.out.println("FAIL column accounting "
+                                + wh[0] + "x" + wh[1] + " = " + accounted);
+                        failures++;
+                    }
+                    if (wh[1] >= 800
+                            && l.boardBottomGapDp <= l.statusBoardGapDp) {
+                        System.out.println("FAIL actions not anchored "
+                                + wh[0]);
+                        failures++;
+                    }
+                } else {
+                    // strip + tight gap + board fit the height
+                    if (l.boardSideDp + l.boardStripDp
+                                    + l.stripBoardGapDp
+                                    + 2 * l.sidePaddingDp > wh[1]
+                            || l.railDp + l.boardSideDp
+                                    + 2 * l.sidePaddingDp > wh[0] + 8) {
+                        System.out.println("FAIL landscape overflow " + wh[0]);
+                        failures++;
+                    }
+                    // landscape board+strip fills the height
+                    if ((double) (l.boardSideDp + l.boardStripDp)
+                            / wh[1] < 0.90) {
+                        System.out.println("FAIL landscape board height");
+                        failures++;
+                    }
+                }
+                if (l.bottomButtonWidthDp(4) < 64) {
+                    System.out.println("FAIL bottom button width " + wh[0]);
+                    failures++;
+                }
+            }
+            // exact reference-phone numbers (v1.8): modest top gap,
+            // info bar, strip attached to board, breathing below
+            UiSpec.Layout ref = UiSpec.layout(412, 915);
+            if (ref.boardSideDp != 384 || ref.chromeHeightDp() != 256
+                    || ref.iconButtonDp != 56 || ref.sidePaddingDp != 14
+                    || ref.topGapDp != 14 || ref.statusRowDp != 38
+                    || ref.boardStripDp != 30 || ref.stripBoardGapDp != 6
+                    || ref.statusBoardGapDp != 142
+                    || ref.boardBottomGapDp != 169) {
+                System.out.println("FAIL reference layout board="
+                        + ref.boardSideDp + " chrome=" + ref.chromeHeightDp()
+                        + " icon=" + ref.iconButtonDp + " pad="
+                        + ref.sidePaddingDp + " gaps=" + ref.topGapDp
+                        + "/" + ref.statusBoardGapDp + "/"
+                        + ref.boardBottomGapDp);
+                failures++;
+            }
+            // scaling is monotonic in device size (clamped)
+            if (!(UiSpec.layout(320, 568).unit
+                    < UiSpec.layout(412, 915).unit
+                    && UiSpec.layout(412, 915).unit
+                    < UiSpec.layout(800, 1280).unit
+                    && UiSpec.layout(1200, 1600).unit <= 1.30f)) {
+                System.out.println("FAIL unit scaling");
+                failures++;
+            }
+            // grade pill labels
+            String[] want = {"EASY", "MED", "HARD", "EXPERT", "MASTER"};
+            for (int g = 1; g <= 5; g++)
+                if (!want[g - 1].equals(UiSpec.gradeShort(g))) {
+                    System.out.println("FAIL gradeShort " + g);
+                    failures++;
+                }
+            // size selector jumps to first level of each size band, and
+            // that level really deals that size (existing semantics)
+            for (int size = 5; size <= 9; size++) {
+                int lvl = UiSpec.firstLevelForSize(size);
+                if (Puzzle.sizeForLevel(lvl) != size
+                        || (lvl > 1 && Puzzle.sizeForLevel(lvl - 1) == size)) {
+                    System.out.println("FAIL firstLevelForSize " + size);
+                    failures++;
+                }
+            }
+            // hearts/bubbles clamping
+            if (UiSpec.filledHearts(-1) != 0 || UiSpec.filledHearts(2) != 2
+                    || UiSpec.filledHearts(9) != 3
+                    || UiSpec.filledBubbles(-1, 7) != 0
+                    || UiSpec.filledBubbles(3, 7) != 3
+                    || UiSpec.filledBubbles(9, 7) != 7) {
+                System.out.println("FAIL hearts/bubbles clamp");
+                failures++;
+            }
+        }
+
+        // ---- auto-X: derived eliminations from placed Mates ----
+        {
+            // Hand-built regions isolate each elimination kind around
+            // a Mate at (2,2) in region 0.
+            int[][] region = {
+                    {0, 1, 2, 3, 4},
+                    {1, 1, 2, 3, 4},
+                    {1, 2, 0, 3, 4},
+                    {1, 2, 3, 3, 4},
+                    {1, 2, 3, 4, 4},
+            };
+            int[][] state = new int[5][5];
+            state[2][2] = 2; // placed Mate
+            boolean[][] ax = Eliminations.autoX(region, state);
+            // same row / same column / same region (remote) /
+            // diagonal neighbour / orthogonal neighbour
+            if (!ax[2][0] || !ax[0][2] || !ax[0][0]
+                    || !ax[1][1] || !ax[3][2] || !ax[1][3]) {
+                System.out.println("FAIL auto-X elimination set");
+                failures++;
+            }
+            // Mate itself and unrelated cells stay clear
+            if (ax[2][2] || ax[0][4] || ax[4][0] || ax[4][4]) {
+                System.out.println("FAIL auto-X overreach");
+                failures++;
+            }
+            // Non-empty cells are never auto-X: manual X, wrong red X
+            // and draft ghosts keep their own state/rendering.
+            state[2][0] = 1; // manual X in Mate's row
+            state[0][2] = 3; // wrong-guess red X in Mate's column
+            state[1][1] = 4; // draft ghost diagonally touching
+            ax = Eliminations.autoX(region, state);
+            if (ax[2][0] || ax[0][2] || ax[1][1] || !ax[2][4]) {
+                System.out.println("FAIL auto-X non-empty handling");
+                failures++;
+            }
+            // Removal: derived marks vanish, manual X is preserved.
+            state[2][2] = 0;
+            ax = Eliminations.autoX(region, state);
+            boolean anyAuto = false;
+            for (boolean[] row : ax) for (boolean v : row) anyAuto |= v;
+            if (anyAuto || state[2][0] != 1 || state[0][2] != 3
+                    || state[1][1] != 4) {
+                System.out.println("FAIL auto-X removal/manual preservation");
+                failures++;
+            }
+            // Undo semantics: restoring the pre-placement snapshot
+            // (what MainActivity.undo does) removes derived marks;
+            // restoring the placed snapshot brings them back, with
+            // the manual X intact either way.
+            int[][] before = new int[5][5];
+            before[4][4] = 1; // pre-existing manual X, unrelated cell
+            int[][] placed = new int[5][5];
+            for (int i = 0; i < 5; i++) placed[i] = before[i].clone();
+            placed[2][2] = 2;
+            if (!Eliminations.isAutoX(region, placed, 2, 0)
+                    || Eliminations.isAutoX(region, before, 2, 0)
+                    || before[4][4] != 1 || placed[4][4] != 1) {
+                System.out.println("FAIL auto-X undo snapshot semantics");
+                failures++;
+            }
+            // Two Mates: union of eliminations; removing one keeps
+            // marks still forced by the other.
+            int[][] two = new int[5][5];
+            two[0][4] = 2; two[4][0] = 2;
+            if (!Eliminations.isAutoX(region, two, 0, 0)
+                    || !Eliminations.isAutoX(region, two, 4, 4)) {
+                System.out.println("FAIL auto-X union");
+                failures++;
+            }
+            two[0][4] = 0;
+            if (Eliminations.isAutoX(region, two, 0, 3)
+                    || !Eliminations.isAutoX(region, two, 4, 4)) {
+                System.out.println("FAIL auto-X partial removal");
+                failures++;
+            }
+            System.out.println("auto-X tests done");
+        }
+
+
+        // ---- code-review additions (v1.11) ----
+        {
+            // grader: cached grade is stable, descriptor/name cover all tiers
+            Puzzle p = Puzzle.forDaily(20261211);
+            int g1 = p.grade(), guesses = p.gradeGuesses, maxTier = p.gradeMaxTier;
+            if (p.grade() != g1 || p.gradeGuesses != guesses
+                    || p.gradeMaxTier != maxTier) {
+                System.out.println("FAIL grade cache not stable"); failures++;
+            }
+            for (int g = 1; g <= 5; g++)
+                if (Puzzle.gradeName(g).equals("?")
+                        || Puzzle.gradeDescriptor(g).isEmpty()) {
+                    System.out.println("FAIL grade label " + g); failures++;
+                }
+            // size bands + par clamping + invalid preference = Any
+            if (Puzzle.sizeForLevel(0) != 5 || Puzzle.sizeForLevel(20) != 5
+                    || Puzzle.sizeForLevel(21) != 6 || Puzzle.sizeForLevel(81) != 9
+                    || Puzzle.sizeForLevel(10000) != 9
+                    || Puzzle.parSeconds(1, 0) != Puzzle.parSeconds(5, 1)
+                    || Puzzle.parSeconds(99, 99) != Puzzle.parSeconds(9, 5)) {
+                System.out.println("FAIL size/par clamping"); failures++;
+            }
+            if (!Arrays.deepEquals(Puzzle.forLevel(41, 99).region,
+                    Puzzle.forLevel(41).region)
+                    || !Arrays.deepEquals(Puzzle.forLevel(41, -1).region,
+                    Puzzle.forLevel(41).region)) {
+                System.out.println("FAIL invalid pref != Any"); failures++;
+            }
+            // daily: a month of boards, all unique 7x7, seeds distinct
+            java.util.Set<Long> seeds = new java.util.HashSet<>();
+            for (int d = 1; d <= 28; d++) {
+                int dateInt = 20260200 + d;
+                Puzzle daily = Puzzle.forDaily(dateInt);
+                if (daily.n != 7
+                        || Puzzle.countSolutions(7, daily.region, 2, null) != 1
+                        || !seeds.add(Puzzle.dailySeed(dateInt))) {
+                    System.out.println("FAIL daily sweep " + dateInt); failures++;
+                }
+            }
+            System.out.println("grader/daily sweep tests done");
+        }
+        {
+            // hint/heart accounting decision table (order is the spec)
+            Object[][] cases = {
+                // hasTarget, alreadyShowing, zen, hearts, expected
+                {false, false, false, 3, HintPolicy.NO_TARGET},
+                {false, true,  true,  0, HintPolicy.NO_TARGET},
+                {true,  true,  false, 3, HintPolicy.ALREADY_SHOWING},
+                {true,  true,  true,  3, HintPolicy.ALREADY_SHOWING}, // no double count in Zen
+                {true,  true,  false, 1, HintPolicy.ALREADY_SHOWING}, // free even on last heart
+                {true,  false, true,  3, HintPolicy.FREE_ZEN},
+                {true,  false, true,  0, HintPolicy.FREE_ZEN},
+                {true,  false, false, 3, HintPolicy.CHARGE_HEART},
+                {true,  false, false, 2, HintPolicy.CHARGE_HEART},
+                {true,  false, false, 1, HintPolicy.LAST_HEART_CONFIRM},
+                {true,  false, false, 0, HintPolicy.LAST_HEART_CONFIRM},
+            };
+            for (Object[] c : cases) {
+                int got = HintPolicy.decide((Boolean) c[0], (Boolean) c[1],
+                        (Boolean) c[2], (Integer) c[3]);
+                if (got != (Integer) c[4]) {
+                    System.out.println("FAIL hint policy " + Arrays.toString(c)
+                            + " got " + got); failures++;
+                }
+            }
+            // attempt tracker: clean + record-or-skip rules
+            AttemptTracker at = new AttemptTracker();
+            if (at.shouldRecord(Stats.RESULT_SOLVED, 999_000)) {
+                System.out.println("FAIL recorded-by-default attempt"); failures++;
+            }
+            at.reset();
+            if (!at.isClean() || at.shouldRecord(Stats.RESULT_ABANDONED, 4_999)
+                    || !at.shouldRecord(Stats.RESULT_ABANDONED, 5_000)
+                    || !at.shouldRecord(Stats.RESULT_SOLVED, 0)) {
+                System.out.println("FAIL attempt record rules"); failures++;
+            }
+            at.actions = 1;
+            if (!at.shouldRecord(Stats.RESULT_RESTARTED, 0)) {
+                System.out.println("FAIL acted attempt not recorded"); failures++;
+            }
+            at.hints = 1;
+            if (at.isClean()) { System.out.println("FAIL hinted clean"); failures++; }
+            at.reset();
+            at.mistakes = 1; // Zen mistake: no heart lost, still not clean
+            if (at.isClean() || at.heartsLost != 0) {
+                System.out.println("FAIL zen mistake clean"); failures++;
+            }
+            System.out.println("hint/attempt tests done");
+        }
+        {
+            // undo stack: deep-copy snapshots, hearts travel with state,
+            // hint cap is not refundable, cap evicts eldest
+            UndoStack undo = new UndoStack();
+            int[][] board = new int[5][5];
+            board[0][0] = Eliminations.MANUAL_X;
+            undo.push(board, 3);
+            board[0][0] = Eliminations.MATE; // mutating live board...
+            undo.push(board, 2);
+            UndoStack.Entry top = undo.pop();
+            if (top.state[0][0] != Eliminations.MATE || top.hearts != 2) {
+                System.out.println("FAIL undo top entry"); failures++;
+            }
+            undo.capHearts(1); // hint spent after the snapshot
+            UndoStack.Entry first = undo.pop();
+            if (first.state[0][0] != Eliminations.MANUAL_X || first.hearts != 1
+                    || !undo.isEmpty()) {
+                System.out.println("FAIL undo snapshot/cap hearts=" + first.hearts);
+                failures++;
+            }
+            for (int i = 0; i < UndoStack.CAP + 5; i++) undo.push(board, i);
+            if (undo.size() != UndoStack.CAP || undo.pop().hearts != UndoStack.CAP + 4) {
+                System.out.println("FAIL undo cap"); failures++;
+            }
+            undo.clear();
+            if (!undo.isEmpty()) { System.out.println("FAIL undo clear"); failures++; }
+            System.out.println("undo tests done");
+        }
+        {
+            // timer: reset/restore start disengaged; state-map codec
+            GameTimer gt = new GameTimer();
+            gt.reset(60_000, 0); gt.resume(0);
+            gt.tick(10_000, false, 0);
+            gt.reset(60_000, 20_000); // fresh board behind a dialog
+            if (gt.isEngaged()
+                    || gt.tick(999_000, false, 1) != GameTimer.EVENT_NONE
+                    || gt.elapsedMs != 0 || gt.remainingMs != 60_000) {
+                System.out.println("FAIL timer reset engaged"); failures++;
+            }
+            gt.restore(60_000, 5_000, 55_000, false, 1_000_000);
+            if (gt.isEngaged() || gt.elapsedMs != 5_000) {
+                System.out.println("FAIL timer restore engaged"); failures++;
+            }
+            gt.clearElapsed();
+            if (gt.elapsedMs != 0 || gt.remainingMs != 55_000) {
+                System.out.println("FAIL clearElapsed"); failures++;
+            }
+            java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
+            map.put("41:0", "1000:2000:0");
+            map.put("daily20261211", "3000:4000:1");
+            String encoded = GameTimer.encodeStates(map);
+            if (!encoded.equals("41:0=1000:2000:0;daily20261211=3000:4000:1")
+                    || !GameTimer.decodeStates(encoded).equals(map)
+                    || !GameTimer.decodeStates(null).isEmpty()
+                    || !GameTimer.decodeStates("junk;=x;;a=b").equals(
+                            java.util.Collections.singletonMap("a", "b"))) {
+                System.out.println("FAIL timer states codec: " + encoded); failures++;
+            }
+            java.util.Map<String, String> many = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < GameTimer.MAX_SAVED_STATES + 3; i++)
+                many.put("k" + i, "v" + i);
+            GameTimer.encodeStates(many);
+            if (many.size() != GameTimer.MAX_SAVED_STATES
+                    || many.containsKey("k0") || !many.containsKey("k22")) {
+                System.out.println("FAIL timer states cap"); failures++;
+            }
+            System.out.println("timer codec tests done");
+        }
+        {
+            // stats decode: corrupt input is empty, never half-populated
+            Stats.Aggregates corrupt = Stats.Aggregates.decode("5;5;5");
+            if (corrupt.currentStreak != 0 || corrupt.legacySolved != 0
+                    || corrupt.overall.attempts != 0) {
+                System.out.println("FAIL corrupt aggregates partial"); failures++;
+            }
+            StringBuilder badBucket = new StringBuilder("1;2;3;4;5;6;");
+            badBucket.append("9,9,9"); // short overall bucket
+            for (int i = 0; i < 10; i++) badBucket.append(";0,0,0,0,0,0,0,0,0,0,0.0,0");
+            Stats.Aggregates bb = Stats.Aggregates.decode(badBucket.toString());
+            if (bb.overall.attempts != 0 || bb.currentStreak != 1) {
+                System.out.println("FAIL corrupt bucket partial"); failures++;
+            }
+            if (Stats.Aggregates.decode("not;numbers;at;all;really;here;x;x;x;x;x;x;x;x;x;x;x")
+                    .currentStreak != 0) {
+                System.out.println("FAIL garbage aggregates"); failures++;
+            }
+            // record round-trip via log, daily mode preserved
+            String log = Stats.appendToLog("", new Stats.Record(
+                    1_700_000_000_000L, "daily", 20261211, 7, 4,
+                    Stats.RESULT_SOLVED, 123_000, 330_000, 1, 1, 2, 1, 0, false));
+            java.util.List<Stats.Record> back = Stats.parseLog(log);
+            if (back.size() != 1 || !"daily".equals(back.get(0).mode)
+                    || back.get(0).level != 20261211 || back.get(0).clean) {
+                System.out.println("FAIL record round-trip"); failures++;
+            }
+            System.out.println("stats corrupt-decode tests done");
+        }
+        {
+            // draft preview: ghost eliminations minus real auto-X,
+            // non-empty cells untouched, bounds/null safe
+            int[][] region = {
+                    {0, 1, 2, 3, 4},
+                    {1, 1, 2, 3, 4},
+                    {1, 2, 0, 3, 4},
+                    {1, 2, 3, 3, 4},
+                    {1, 2, 3, 4, 4},
+            };
+            int[][] state = new int[5][5];
+            state[4][4] = Eliminations.DRAFT;
+            boolean[][] preview = Eliminations.draftPreview(region, state);
+            if (!preview[4][0] || !preview[0][4] || !preview[3][3]
+                    || preview[4][4] || preview[0][0]) {
+                System.out.println("FAIL draft preview set"); failures++;
+            }
+            state[0][0] = Eliminations.MATE; // auto-X now covers row 0
+            preview = Eliminations.draftPreview(region, state);
+            if (preview[0][4] || !preview[4][1]) {
+                System.out.println("FAIL draft preview vs auto-X"); failures++;
+            }
+            state[4][1] = Eliminations.MANUAL_X;
+            if (Eliminations.draftPreview(region, state)[4][1]
+                    || Eliminations.isAutoX(region, state, -1, 0)
+                    || Eliminations.isAutoX(region, state, 0, 99)
+                    || Eliminations.isAutoX(null, state, 0, 1)
+                    || Eliminations.autoX(region, null).length != 0) {
+                System.out.println("FAIL eliminations guards"); failures++;
+            }
+            System.out.println("draft preview tests done");
+        }
+        {
+            // UiSpec extremes: degenerate and huge sizes stay sane
+            UiSpec.Layout tiny = UiSpec.layout(1, 1);
+            UiSpec.Layout huge = UiSpec.layout(4000, 3000);
+            if (tiny.boardSideDp < 0 || huge.boardSideDp != UiSpec.MAX_BOARD_DP
+                    || huge.iconButtonDp < UiSpec.MIN_TOUCH_DP
+                    || UiSpec.gradeShort(0).equals("EASY")
+                    || UiSpec.firstLevelForSize(99) != 1
+                    || UiSpec.layout(412, 915).bottomButtonWidthDp(1)
+                            < UiSpec.layout(412, 915).bottomButtonWidthDp(4)) {
+                System.out.println("FAIL UiSpec extremes"); failures++;
+            }
+            System.out.println("UiSpec extreme tests done");
+        }
+
+
+        // ---- Captain fixes v1.11: drag erase, daily lock, full restore ----
+        {
+            // Validation of pre-fix behaviour: v1.10 paintX only
+            // painted EMPTY cells, so drag-remove did nothing.
+            // New DragStroke: start on manual X erases across cells.
+            int[][] region = {
+                    {0, 1, 2, 3, 4}, {1, 1, 2, 3, 4}, {1, 2, 0, 3, 4},
+                    {1, 2, 3, 3, 4}, {1, 2, 3, 4, 4}};
+            int[][] state = new int[5][5];
+            // paint stroke from empty
+            int mode = DragStroke.modeFor(state[0][0], false);
+            if (mode != DragStroke.PAINT
+                    || !DragStroke.apply(region, state, 0, 0, mode)
+                    || !DragStroke.apply(region, state, 0, 1, mode)
+                    || DragStroke.apply(region, state, 0, 1, mode)) {
+                System.out.println("FAIL drag paint"); failures++;
+            }
+            // erase stroke from manual X removes swiped manual X only
+            state[0][2] = Eliminations.MATE;
+            state[0][3] = Eliminations.WRONG_X;
+            state[0][4] = Eliminations.DRAFT;
+            mode = DragStroke.modeFor(state[0][0], false);
+            if (mode != DragStroke.ERASE
+                    || !DragStroke.apply(region, state, 0, 0, mode)
+                    || !DragStroke.apply(region, state, 0, 1, mode)
+                    || DragStroke.apply(region, state, 0, 2, mode)
+                    || DragStroke.apply(region, state, 0, 3, mode)
+                    || DragStroke.apply(region, state, 0, 4, mode)
+                    || state[0][0] != Eliminations.EMPTY
+                    || state[0][1] != Eliminations.EMPTY
+                    || state[0][2] != Eliminations.MATE
+                    || state[0][3] != Eliminations.WRONG_X
+                    || state[0][4] != Eliminations.DRAFT) {
+                System.out.println("FAIL drag erase"); failures++;
+            }
+            // auto-X: no stroke from it, paint skips it, erase leaves it
+            int[][] axState = new int[5][5];
+            axState[2][2] = Eliminations.MATE;
+            if (DragStroke.modeFor(Eliminations.EMPTY, true) != DragStroke.NONE
+                    || DragStroke.modeFor(Eliminations.MATE, false) != DragStroke.NONE
+                    || DragStroke.modeFor(Eliminations.WRONG_X, false) != DragStroke.NONE
+                    || DragStroke.modeFor(Eliminations.DRAFT, false) != DragStroke.NONE
+                    || DragStroke.apply(region, axState, 2, 0, DragStroke.PAINT)
+                    || axState[2][0] != Eliminations.EMPTY
+                    || !Eliminations.isAutoX(region, axState, 2, 0)) {
+                System.out.println("FAIL drag auto-X handling"); failures++;
+            }
+            // one undo snapshot restores the whole stroke
+            UndoStack undo = new UndoStack();
+            int[][] stroke = new int[5][5];
+            stroke[1][0] = stroke[1][1] = stroke[1][2] = Eliminations.MANUAL_X;
+            undo.push(stroke, 3);
+            int erase = DragStroke.modeFor(stroke[1][0], false);
+            for (int c = 0; c < 3; c++) DragStroke.apply(region, stroke, 1, c, erase);
+            int[][] restored = undo.pop().state;
+            if (stroke[1][0] != Eliminations.EMPTY
+                    || restored[1][0] != Eliminations.MANUAL_X
+                    || restored[1][2] != Eliminations.MANUAL_X) {
+                System.out.println("FAIL drag stroke undo"); failures++;
+            }
+            System.out.println("drag erase tests done (pre-fix paintX "
+                    + "validated: empty-only, drag-remove was broken)");
+        }
+        {
+            // Daily lock + rollover rules
+            if (!GameState.dailyLocked(20261211, 20261211)
+                    || GameState.dailyLocked(20261210, 20261211)
+                    || GameState.dailyLocked(0, 20261211)) {
+                System.out.println("FAIL daily lock rule"); failures++;
+            }
+            GameState yesterday = new GameState();
+            yesterday.dailyMode = true;
+            yesterday.dailyDateInt = 20261210;
+            yesterday.boardSolved = true;
+            GameState endless = new GameState();
+            if (!yesterday.isStaleDaily(20261211)
+                    || yesterday.isStaleDaily(20261210)
+                    || endless.isStaleDaily(20261211)) {
+                System.out.println("FAIL daily rollover stale check"); failures++;
+            }
+            System.out.println("daily lock/rollover tests done");
+        }
+        {
+            // Captain repro: endless game, couple of X marks, leave,
+            // come back — same board, X marks, timer elapsed, mode.
+            // Extended to full state: Mates, red X, hearts, hints +
+            // active hint, drafts, counters, undo, paused, settings.
+            Puzzle board = Puzzle.forLevel(41, 0); // endless 7x7
+            GameState g = new GameState();
+            g.dailyMode = false;
+            g.level = 41; g.diffPref = 0; g.n = board.n;
+            g.grade = board.grade();
+            g.state = new int[board.n][board.n];
+            int x1 = (board.solutionCol[0] + 1) % board.n;
+            int x2 = (board.solutionCol[1] + 2) % board.n;
+            g.state[0][x1] = Eliminations.MANUAL_X;  // the couple of X's
+            g.state[1][x2] = Eliminations.MANUAL_X;
+            g.state[0][board.solutionCol[0]] = Eliminations.MATE;
+            g.state[2][(board.solutionCol[2] + 1) % board.n] = Eliminations.WRONG_X;
+            g.state[3][3] = Eliminations.DRAFT;
+            g.hearts = 2;
+            g.hintR = 1; g.hintC = board.solutionCol[1];
+            g.draftMode = true; g.manualPaused = true;
+            g.boardDone = false; g.boardSolved = false; g.boardRestarts = 1;
+            g.zen = false; g.timerMode = 2; g.draftEnabled = true;
+            g.elapsedMs = 123_456; g.parMs = 270_000;
+            g.remainingMs = g.parMs - g.elapsedMs; g.overtime = false;
+            g.attempt.heartsLost = 1; g.attempt.hints = 1;
+            g.attempt.drafts = 1; g.attempt.strikes = 1;
+            g.attempt.mistakes = 1; g.attempt.actions = 6;
+            g.attempt.recorded = false;
+            int[][] undoGrid = new int[board.n][board.n];
+            undoGrid[0][0] = Eliminations.MANUAL_X;
+            g.undoEntries.add(new UndoStack.Entry(undoGrid, 3));
+            g.undoEntries.add(new UndoStack.Entry(
+                    new int[board.n][board.n], 2));
+
+            String saved = g.encode();
+            // "relaunch": regenerate board from identity, decode fresh
+            Puzzle regen = Puzzle.forLevel(41, 0);
+            GameState back = GameState.decode(saved);
+            if (back == null || back.dailyMode || back.level != 41
+                    || back.n != regen.n || back.grade != regen.grade()
+                    || !Arrays.deepEquals(regen.region, board.region)
+                    || !Arrays.equals(regen.solutionCol, board.solutionCol)
+                    || !Arrays.deepEquals(back.state, g.state)
+                    || back.state[0][x1] != Eliminations.MANUAL_X
+                    || back.state[1][x2] != Eliminations.MANUAL_X
+                    || back.elapsedMs != 123_456
+                    || back.remainingMs != 270_000 - 123_456
+                    || back.hearts != 2 || back.hintR != 1
+                    || back.hintC != board.solutionCol[1]
+                    || !back.draftMode || !back.manualPaused
+                    || back.timerMode != 2 || !back.draftEnabled
+                    || back.boardRestarts != 1
+                    || back.attempt.heartsLost != 1 || back.attempt.hints != 1
+                    || back.attempt.drafts != 1 || back.attempt.strikes != 1
+                    || back.attempt.mistakes != 1 || back.attempt.actions != 6
+                    || back.attempt.recorded
+                    || back.undoEntries.size() != 2
+                    || back.undoEntries.get(0).hearts != 3
+                    || back.undoEntries.get(0).state[0][0] != Eliminations.MANUAL_X
+                    || back.undoEntries.get(1).hearts != 2) {
+                System.out.println("FAIL full state restore repro"); failures++;
+            }
+            // solved daily snapshot round-trips its lock flags
+            GameState daily = new GameState();
+            daily.dailyMode = true; daily.dailyDateInt = 20261211;
+            daily.n = 7; daily.grade = 4; daily.hearts = 3;
+            daily.state = new int[7][7];
+            daily.boardDone = true; daily.boardSolved = true;
+            daily.attempt.recorded = true;
+            GameState dailyBack = GameState.decode(daily.encode());
+            if (dailyBack == null || !dailyBack.boardSolved
+                    || !dailyBack.boardDone || !dailyBack.attempt.recorded
+                    || dailyBack.isStaleDaily(20261211)
+                    || !dailyBack.isStaleDaily(20261212)) {
+                System.out.println("FAIL daily lock snapshot"); failures++;
+            }
+            // corrupt snapshots decode to null, never partial
+            if (GameState.decode(null) != null
+                    || GameState.decode("garbage") != null
+                    || GameState.decode(saved.substring(0, saved.length() / 2)) != null
+                    || GameState.decode(saved.replaceFirst("7", "99")) != null) {
+                System.out.println("FAIL corrupt game state"); failures++;
+            }
+            System.out.println("full save/restore tests done");
+        }
+
+
+        {
+            // Daily flame streak: alive yesterday->today pending,
+            // includes today once solved, missed full day = 0.
+            int today = 20261211, yesterday = 20261210;
+            if (GameState.effectiveDailyStreak(5, yesterday, today, yesterday) != 5
+                    || GameState.effectiveDailyStreak(6, today, today, yesterday) != 6
+                    || GameState.effectiveDailyStreak(5, 20261209, today, yesterday) != 0
+                    || GameState.effectiveDailyStreak(5, 0, today, yesterday) != 0
+                    || GameState.nextDailyStreak(5, yesterday, today, yesterday) != 6
+                    || GameState.nextDailyStreak(5, 20261209, today, yesterday) != 1
+                    || GameState.nextDailyStreak(0, 0, today, yesterday) != 1
+                    || GameState.nextDailyStreak(6, today, today, yesterday) != 6) {
+                System.out.println("FAIL daily streak rules"); failures++;
+            }
+            // Daily manual restart unavailable; Endless allowed.
+            // (Heart-exhaustion internal restart keeps existing
+            // behaviour: recorded restarted, hearts refilled,
+            // counters/clock reset — covered by stats semantics.)
+            if (GameState.manualRestartAvailable(true)
+                    || !GameState.manualRestartAvailable(false)) {
+                System.out.println("FAIL manual restart availability"); failures++;
+            }
+            // Endless streak semantics (explicit, unchanged): solve
+            // increments, abandoned resets, restarted (incl. losing
+            // all hearts then restarting) leaves it unchanged.
+            Stats.Aggregates agg = new Stats.Aggregates();
+            long t = 1_700_000_000_000L;
+            agg.add(new Stats.Record(t, "endless", 1, 5, 1,
+                    Stats.RESULT_SOLVED, 1000, 1000, 0, 0, 0, 0, 0, true));
+            agg.add(new Stats.Record(t + 1, "endless", 2, 5, 1,
+                    Stats.RESULT_RESTARTED, 1000, 1000, 3, 0, 0, 3, 0, false));
+            if (agg.currentStreak != 1) {
+                System.out.println("FAIL endless streak restart"); failures++;
+            }
+            agg.add(new Stats.Record(t + 2, "endless", 2, 5, 1,
+                    Stats.RESULT_ABANDONED, 1000, 1000, 0, 0, 0, 0, 0, false));
+            if (agg.currentStreak != 0 || agg.bestStreak != 1) {
+                System.out.println("FAIL endless streak abandon"); failures++;
+            }
+            System.out.println("streak/restart semantics tests done");
+        }
+
+
+        {
+            // Both slots tracked simultaneously: mutate Daily and
+            // Endless, switch/relaunch-restore both exact; an
+            // Endless change discards the old endless slot.
+            java.util.Map<String, String> slots =
+                    new java.util.HashMap<>(); // SharedPreferences stand-in
+            GameState dailySlot = new GameState();
+            dailySlot.dailyMode = true; dailySlot.dailyDateInt = 20261211;
+            dailySlot.n = 7; dailySlot.grade = 4; dailySlot.hearts = 2;
+            dailySlot.state = new int[7][7];
+            dailySlot.state[0][1] = Eliminations.MANUAL_X;
+            dailySlot.state[1][2] = Eliminations.DRAFT;
+            dailySlot.elapsedMs = 60_000; dailySlot.parMs = 330_000;
+            dailySlot.remainingMs = 270_000;
+            dailySlot.attempt.hints = 1; dailySlot.hintR = 2; dailySlot.hintC = 3;
+            GameState endlessSlot = new GameState();
+            endlessSlot.dailyMode = false; endlessSlot.level = 41;
+            endlessSlot.diffPref = 0; endlessSlot.n = 7;
+            endlessSlot.grade = 3; endlessSlot.hearts = 3;
+            endlessSlot.state = new int[7][7];
+            endlessSlot.state[4][4] = Eliminations.MANUAL_X;
+            endlessSlot.state[0][0] = Eliminations.MATE;
+            endlessSlot.elapsedMs = 30_000; endlessSlot.parMs = 270_000;
+            endlessSlot.remainingMs = 240_000;
+            slots.put("savedDaily", dailySlot.encode());
+            slots.put("savedEndless", endlessSlot.encode());
+            slots.put("lastModeDaily", "1");
+            // switch to Endless, mutate it, switch back, relaunch:
+            GameState endlessBack = GameState.decode(slots.get("savedEndless"));
+            endlessBack.state[5][5] = Eliminations.MANUAL_X;
+            endlessBack.elapsedMs = 45_000;
+            slots.put("savedEndless", endlessBack.encode());
+            slots.put("lastModeDaily", "0");
+            GameState dailyBack = GameState.decode(slots.get("savedDaily"));
+            GameState endlessBack2 = GameState.decode(slots.get("savedEndless"));
+            if (dailyBack == null || endlessBack2 == null
+                    || !dailyBack.matchesDaily(20261211)
+                    || dailyBack.state[0][1] != Eliminations.MANUAL_X
+                    || dailyBack.state[1][2] != Eliminations.DRAFT
+                    || dailyBack.hearts != 2 || dailyBack.attempt.hints != 1
+                    || dailyBack.hintR != 2 || dailyBack.elapsedMs != 60_000
+                    || !endlessBack2.matchesEndless(41, 0)
+                    || endlessBack2.state[4][4] != Eliminations.MANUAL_X
+                    || endlessBack2.state[5][5] != Eliminations.MANUAL_X
+                    || endlessBack2.state[0][0] != Eliminations.MATE
+                    || endlessBack2.elapsedMs != 45_000
+                    || !"0".equals(slots.get("lastModeDaily"))) {
+                System.out.println("FAIL dual-slot switch/restore"); failures++;
+            }
+            // Endless change (new level / size / difficulty) discards
+            if (endlessBack2.matchesEndless(42, 0)
+                    || endlessBack2.matchesEndless(41, 4)
+                    || endlessBack2.matchesEndless(61, 0)
+                    || dailyBack.matchesDaily(20261212)) {
+                System.out.println("FAIL endless change discard rule"); failures++;
+            }
+            if (!Stats.resultLabel(Stats.RESULT_ABANDONED).contains("Abandoned")
+                    || !Stats.resultLabel(Stats.RESULT_SOLVED).contains("Solved")
+                    || !Stats.resultLabel(Stats.RESULT_RESTARTED).contains("Restarted")) {
+                System.out.println("FAIL result labels"); failures++;
+            }
+            System.out.println("dual-slot daily/endless tests done");
+        }
+
+        System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");
+        if (failures > 0) System.exit(1);
+    }
+}

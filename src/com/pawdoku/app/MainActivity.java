@@ -1,0 +1,2987 @@
+package com.pawdoku.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.DashPathEffect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.WindowInsets;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Matedoku — offline logic puzzle. Place one Mate per row, column and
+ * colour region; no two Mates touch. Catppuccin Frappé theme,
+ * board-first UI (v1.11 code-review refactor; no gameplay change). No internet permission, no account.
+ */
+public class MainActivity extends Activity {
+
+    // Catppuccin Frappé palette.
+    static final int[] REGION_COLORS = {
+            0xFFE78284, // red
+            0xFFEF9F76, // peach
+            0xFFE5C890, // yellow
+            0xFFA6D189, // green
+            0xFF81C8BE, // teal
+            0xFF99D1DB, // sky
+            0xFF8CAAEE, // blue
+            0xFFCA9EE6, // mauve
+            0xFFF4B8E4, // pink
+    };
+    static final int BG = 0xFF303446;       // base
+    static final int MANTLE = 0xFF292C3C;
+    static final int CRUST = 0xFF232634;
+    static final int SURFACE0 = 0xFF414559;
+    static final int INK = 0xFFC6D0F5;      // text
+    static final int SUBTEXT = 0xFFA5ADCE;  // subtext0
+    static final int YELLOW = 0xFFE5C890;
+    static final int WRONG_X = 0xFF9E2B25;  // deep red, reads on pastel accents
+
+    private SharedPreferences prefs;
+    private BoardView board;
+    private TextView timerView, gradePill, sizeView, streakView;
+    private LinearLayout streakBox;
+    private IconView flameView;
+    private IconView gameButton;
+    private HeartsView heartsView;
+    private BubblesView bubblesView;
+    private IconView hintButton, draftButton, clearDraftsButton, undoButton;
+    int dialogDepth; // >0 while any sheet/dialog is open (timer paused)
+    boolean manualPaused;
+    UiSpec.Layout layout;
+    private final ExecutorService genPool = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    int level;
+    boolean zen;
+    int completed;
+    int diffPref;    // 0 Any, 1 Easy, 2 Medium, 3 Hard, 4 Expert, 5 Master
+    boolean draftEnabled;  // Settings switch: Draft mode available at all
+    boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
+    int dailyDateInt;      // YYYYMMDD of the loaded daily board
+    boolean draftMode;     // in-board toggle: taps place ghost Mates
+    int timerMode;   // 0 soft par, 1 hard limit, 2 timeout costs a strike
+    // Timer: only advances while actively engaged with this board
+    // (see GameTimer). Paused when backgrounded, when a dialog is open,
+    // while generating, and after the board is done; no timeout
+    // strike/restart can fire while inactive.
+    final GameTimer timer = new GameTimer();
+    boolean timerRunning, boardDone, activityResumed;
+    boolean boardSolved; // solved (vs lost): locks the daily board
+    private final Handler timerHandler = new Handler(Looper.getMainLooper());
+    private final Runnable timerTick = new Runnable() {
+        @Override public void run() {
+            if (!timerRunning) return;
+            long now = System.currentTimeMillis();
+            if (puzzle != null && !boardDone && !generating && !manualPaused) {
+                int event = timer.tick(now, zen, timerMode);
+                if (event != GameTimer.EVENT_NONE) onTimerExpiry(event);
+                updateStatus();
+            } else {
+                timer.pause(now); // hold: generating / done / paused
+                if (activityResumed && dialogDepth == 0 && !manualPaused)
+                    timer.resume(now);
+            }
+            timerHandler.postDelayed(this, 250);
+        }
+    };
+    Puzzle puzzle;
+    // Cell states are Eliminations.EMPTY/MANUAL_X/MATE/WRONG_X/DRAFT.
+    // Auto-X is derived from placed Mates, never stored here.
+    int[][] state;
+    int hearts;
+    int catsPlaced;
+    int hintR = -1, hintC = -1;
+    boolean generating;
+    // ---- stats: current-attempt tracking (see Stats.java) ----
+    Stats.Aggregates stats;
+    final AttemptTracker attempt = new AttemptTracker();
+    int boardRestarts;
+    private final UndoStack undoStack = new UndoStack();
+    // Monotonic token: only the latest load may deal its board, so a
+    // superseded generation (same level, changed preference, rapid
+    // mode switches) can never overwrite the current one.
+    private int loadGeneration;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("pawdoku", MODE_PRIVATE);
+        level = prefs.getInt("level", 1);
+        zen = prefs.getBoolean("zen", false);
+        completed = prefs.getInt("completed", 0);
+        diffPref = prefs.getInt("diffPref", 0);
+        // Old values 1..3 meant Easy/Medium/Hard and keep that meaning in
+        // the five-grade scale; anything out of range resets to Any.
+        if (diffPref < 0 || diffPref > 5) diffPref = 0;
+        timerMode = prefs.getInt("timerMode", 0);
+        draftEnabled = prefs.getBoolean("draftEnabled", true);
+        stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
+        if (!prefs.contains("statsAgg") && completed > 0) {
+            // Pre-v1.4 solves: grade/time unknown, kept as a legacy total
+            // so progression isn't lost in the upgrade.
+            stats.legacySolved = completed;
+            persistStats();
+        }
+        // Edge-to-edge; root padding comes from window insets (status/
+        // nav bars + display cutout) in buildUi, so nothing hides
+        // under a bar or notch on any device.
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        buildUi();
+        // Restore the last screen: Daily vs Endless, with the full
+        // saved game state for that mode (see GameState). Existing
+        // saves without a snapshot default to Endless, as before.
+        if (prefs.getBoolean("lastModeDaily", false)) loadDaily(false);
+        else loadLevel(level, false);
+    }
+
+    private void save() {
+        prefs.edit().putInt("level", level).putBoolean("zen", zen)
+                .putInt("completed", completed).putInt("diffPref", diffPref)
+                .putInt("timerMode", timerMode)
+                .putBoolean("draftEnabled", draftEnabled).apply();
+    }
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    /**
+     * Board-first, fully responsive layout (hybrid B+C).
+     * Top icon bar (game pill shows Daily/Endless), modest gap,
+     * B-style info bar (timer, grade pill, size, flame+streak right),
+     * breathing room, then C-style strip attached above the grid
+     * (hit bubbles left, hearts right, aligned to board edges),
+     * board ~93% width, actions anchored near the bottom.
+     * Landscape: info in left rail, strip stays attached above
+     * the board. Rebuilt on rotation/resize, state untouched.
+     */
+    private void buildUi() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int wDp = Math.round(dm.widthPixels / dm.density);
+        int hDp = Math.round(dm.heightPixels / dm.density);
+        layout = UiSpec.layout(wDp, hDp);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(layout.landscape
+                ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        applyInsets(root);
+
+        if (layout.landscape) {
+            LinearLayout rail = new LinearLayout(this);
+            rail.setOrientation(LinearLayout.VERTICAL);
+            rail.addView(makeTopBar());
+            // Breathing room, weighted like portrait: less above the
+            // status block, more below it, actions at the rail foot.
+            View flex1 = new View(this);
+            rail.addView(flex1, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.6f));
+            rail.addView(makeInfoColumn());
+            View flex2 = new View(this);
+            rail.addView(flex2, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.4f));
+            rail.addView(makeBottomBar());
+            root.addView(rail, new LinearLayout.LayoutParams(
+                    dp(layout.railDp), LinearLayout.LayoutParams.MATCH_PARENT));
+            board = new BoardView(this);
+            board.setContentDescription("Matedoku board");
+            // Strip stays attached above the grid in landscape too.
+            LinearLayout boardWrap = new LinearLayout(this);
+            boardWrap.setOrientation(LinearLayout.VERTICAL);
+            boardWrap.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams stripLp =
+                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
+                            dp(layout.boardStripDp));
+            stripLp.gravity = Gravity.CENTER_HORIZONTAL;
+            boardWrap.addView(makeBoardStrip(), stripLp);
+            View stripGap = new View(this);
+            boardWrap.addView(stripGap, new LinearLayout.LayoutParams(
+                    dp(layout.boardSideDp), dp(layout.stripBoardGapDp)));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    dp(layout.boardSideDp), dp(layout.boardSideDp));
+            bp.gravity = Gravity.CENTER_HORIZONTAL;
+            boardWrap.addView(board, bp);
+            root.addView(boardWrap, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        } else {
+            root.addView(makeTopBar(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(layout.topBarDp)));
+            // Breathing gaps as weighted spacers (weights = the dp
+            // gaps UiSpec computed): sections space out over the
+            // full height and the action row anchors near the
+            // bottom, above the nav inset in root padding. Insets
+            // shrink the spacers proportionally; nothing clips.
+            // Modest fixed gap under top buttons (not giant).
+            root.addView(spacer(layout.topGapDp));
+            root.addView(makeInfoBar(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(layout.statusRowDp)));
+            root.addView(spacer(layout.statusBoardGapDp));
+            // Board-attached strip: same width as board, edges
+            // aligned, tight gap down to the grid.
+            LinearLayout.LayoutParams stripLp =
+                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
+                            dp(layout.boardStripDp));
+            stripLp.gravity = Gravity.CENTER_HORIZONTAL;
+            root.addView(makeBoardStrip(), stripLp);
+            View stripGap = new View(this);
+            LinearLayout.LayoutParams gapLp =
+                    new LinearLayout.LayoutParams(dp(layout.boardSideDp),
+                            dp(layout.stripBoardGapDp));
+            gapLp.gravity = Gravity.CENTER_HORIZONTAL;
+            root.addView(stripGap, gapLp);
+            board = new BoardView(this);
+            board.setContentDescription("Matedoku board");
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    dp(layout.boardSideDp), dp(layout.boardSideDp));
+            bp.gravity = Gravity.CENTER_HORIZONTAL;
+            root.addView(board, bp);
+            root.addView(spacer(layout.boardBottomGapDp));
+            root.addView(makeBottomBar(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(layout.bottomBarDp)));
+        }
+        setContentView(root);
+        root.requestApplyInsets();
+        updateDraftUi();
+        updateStatus();
+    }
+
+    /** Root padding = side pad + system-bar/cutout insets. */
+    private void applyInsets(final LinearLayout root) {
+        final int pad = dp(layout.sidePaddingDp);
+        root.setPadding(pad, dp(6), pad, dp(6));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l = insets.getSystemWindowInsetLeft();
+            int t = insets.getSystemWindowInsetTop();
+            int r = insets.getSystemWindowInsetRight();
+            int b = insets.getSystemWindowInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28
+                    && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cut = insets.getDisplayCutout();
+                l = Math.max(l, cut.getSafeInsetLeft());
+                t = Math.max(t, cut.getSafeInsetTop());
+                r = Math.max(r, cut.getSafeInsetRight());
+                b = Math.max(b, cut.getSafeInsetBottom());
+            }
+            v.setPadding(l + pad, t + dp(6), r + pad, b + dp(6));
+            return insets;
+        });
+    }
+
+    /** Weighted vertical spacer; weight carries the intended dp gap. */
+    private View spacer(int gapDp) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0,
+                Math.max(1, gapDp)));
+        return v;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Rotation / resize / multi-window: rebuild chrome at the new
+        // size. Puzzle, marks, hearts, timer and stats are activity
+        // state and carry over untouched.
+        buildUi();
+        if (board != null) board.invalidate();
+    }
+
+    private LinearLayout makeTopBar() {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        gameButton = iconButton(IconView.GAME, "Game menu",
+                v -> showGameSheet());
+        gameButton.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(Math.round(126 * layout.unit)),
+                dp(layout.iconButtonDp)));
+        top.addView(gameButton);
+        View spacer = new View(this);
+        top.addView(spacer, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        top.addView(iconButton(IconView.HELP, "How to play",
+                v -> showHelp()));
+        top.addView(iconButton(IconView.STATS, "Stats", v -> showStats()));
+        top.addView(iconButton(IconView.SETTINGS, "Settings",
+                v -> showSettings()));
+        return top;
+    }
+
+    private void makeInfoViews() {
+        timerView = new TextView(this);
+        timerView.setTextSize(layout.timerTextSp);
+        timerView.setTypeface(Typeface.DEFAULT_BOLD);
+        timerView.setTextColor(INK);
+        timerView.setContentDescription("Timer. Tap to pause or resume.");
+        timerView.setOnClickListener(v -> setManualPaused(!manualPaused));
+        gradePill = new TextView(this);
+        gradePill.setTextSize(layout.gradeTextSp);
+        gradePill.setTypeface(Typeface.DEFAULT_BOLD);
+        gradePill.setTextColor(CRUST);
+        gradePill.setPadding(dp(8), dp(3), dp(8), dp(3));
+        sizeView = new TextView(this);
+        sizeView.setTextSize(layout.modeTextSp);
+        sizeView.setTextColor(SUBTEXT);
+        streakView = new TextView(this);
+        streakView.setTextSize(layout.modeTextSp);
+        streakView.setTypeface(Typeface.DEFAULT_BOLD);
+        streakView.setTextColor(INK);
+        streakView.setGravity(Gravity.CENTER_VERTICAL);
+        flameView = new IconView(this, IconView.FLAME, null);
+        flameView.scale = layout.unit * 0.92f;
+        flameView.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        streakBox = new LinearLayout(this);
+        streakBox.setGravity(Gravity.CENTER_VERTICAL);
+        streakBox.addView(flameView, new LinearLayout.LayoutParams(
+                dp(Math.round(24 * layout.unit)),
+                dp(Math.round(30 * layout.unit))));
+        LinearLayout.LayoutParams streakNumLp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        streakNumLp.setMargins(dp(2), 0, 0, 0);
+        streakBox.addView(streakView, streakNumLp);
+    }
+
+    private void makeStripViews() {
+        heartsView = new HeartsView(this);
+        heartsView.scale = layout.unit;
+        bubblesView = new BubblesView(this);
+        bubblesView.scale = layout.unit;
+    }
+
+    /**
+     * Info bar (proposal B, no card/divider): timer, difficulty
+     * pill, grid size separate from the pill, flame + streak number far right.
+     * No Daily text (top game pill carries it), no hearts/bubbles
+     * (they live on the board-attached strip).
+     */
+    private LinearLayout makeInfoBar() {
+        makeInfoViews();
+        LinearLayout info = new LinearLayout(this);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(4), 0, dp(4), 0);
+        info.addView(timerView);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        pillLp.setMargins(dp(16), 0, dp(14), 0);
+        info.addView(gradePill, pillLp);
+        info.addView(sizeView);
+        View spacer = new View(this);
+        info.addView(spacer, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        info.addView(streakBox);
+        return info;
+    }
+
+    /** Landscape rail info: same B content, stacked. */
+    private LinearLayout makeInfoColumn() {
+        makeInfoViews();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(timerView);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        pillLp.setMargins(dp(14), 0, dp(12), 0);
+        row.addView(gradePill, pillLp);
+        row.addView(sizeView);
+        col.addView(row);
+        LinearLayout.LayoutParams streakLp =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        streakLp.setMargins(0, dp(6), 0, 0);
+        col.addView(streakBox, streakLp);
+        return col;
+    }
+
+    /**
+     * Board-attached strip (proposal C): directly above the grid,
+     * caller sizes it to board width so edges align. Placed-Mate
+     * hit bubbles left, hearts right. No card/header chrome.
+     */
+    private LinearLayout makeBoardStrip() {
+        makeStripViews();
+        LinearLayout strip = new LinearLayout(this);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.addView(bubblesView, new LinearLayout.LayoutParams(
+                dp(layout.bubblesWidthDp),
+                LinearLayout.LayoutParams.MATCH_PARENT));
+        View spacer = new View(this);
+        strip.addView(spacer, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        strip.addView(heartsView, new LinearLayout.LayoutParams(
+                dp(layout.heartsWidthDp),
+                LinearLayout.LayoutParams.MATCH_PARENT));
+        return strip;
+    }
+
+    private LinearLayout makeBottomBar() {
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER);
+        undoButton = bottomButton(IconView.UNDO, "Undo", "Undo",
+                v -> undo());
+        bottom.addView(undoButton);
+        hintButton = bottomButton(IconView.HINT, "Hint",
+                "Hint, costs one heart", v -> hint());
+        hintButton.setOnLongClickListener(v -> {
+            Toast.makeText(this, zen ? "Hint is free in Zen mode"
+                    : "Hint costs 1 heart (" + hearts + " left)",
+                    Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        bottom.addView(hintButton);
+        draftButton = bottomButton(IconView.DRAFT, "Draft",
+                "Draft mode: ghost Mates, free and unchecked", v -> {
+            draftMode = !draftMode;
+            updateDraftUi();
+            persistGameState();
+            Toast.makeText(this, draftMode
+                    ? "Draft: tap cells to place ghost Mates"
+                    : "Draft off — ghosts stay until cleared",
+                    Toast.LENGTH_SHORT).show();
+        });
+        draftButton.setOnLongClickListener(v -> {
+            clearDrafts(true);
+            return true;
+        });
+        bottom.addView(draftButton);
+        clearDraftsButton = bottomButton(IconView.CLEAR, "Clear",
+                "Clear all draft ghosts", v -> clearDrafts(true));
+        clearDraftsButton.setVisibility(View.GONE); // only when drafts exist
+        bottom.addView(clearDraftsButton);
+        if (layout.landscape)
+            bottom.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(layout.bottomBarDp)));
+        return bottom;
+    }
+
+    private IconView iconButton(int type, String description,
+                                View.OnClickListener listener) {
+        IconView b = new IconView(this, type, null);
+        b.scale = layout.unit * 1.22f; // v1.7: top glyphs read at a glance
+        b.setContentDescription(description);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setBackgroundResource(android.R.drawable.list_selector_background);
+        b.setOnClickListener(listener);
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(layout.iconButtonDp), dp(layout.iconButtonDp)));
+        return b;
+    }
+
+    private IconView bottomButton(int type, String label, String description,
+                                  View.OnClickListener listener) {
+        IconView b = new IconView(this, type, label);
+        b.scale = layout.unit * 1.12f;
+        b.setContentDescription(description);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setBackgroundResource(android.R.drawable.list_selector_background);
+        b.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(layout.bottomButtonWidthDp(4)),
+                LinearLayout.LayoutParams.MATCH_PARENT);
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    // ---- sheets -------------------------------------------------------------
+    // All sheets go through showPausedDialog: the timer pauses while any
+    // sheet is open and resumes only when the last one closes.
+
+    /** Brand lockup for sheet headers: block mark + name under it. */
+    private LinearLayout brandHeader(String subtitle) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(0, dp(14), 0, dp(4));
+        LogoView logo = new LogoView(this);
+        col.addView(logo, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        TextView name = new TextView(this);
+        name.setText("Matedoku");
+        name.setTextSize(22);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextColor(INK);
+        name.setGravity(Gravity.CENTER);
+        col.addView(name);
+        if (subtitle != null) {
+            TextView sub = new TextView(this);
+            sub.setText(subtitle);
+            sub.setTextSize(13);
+            sub.setTextColor(SUBTEXT);
+            sub.setGravity(Gravity.CENTER);
+            col.addView(sub);
+        }
+        return col;
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(12);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(SUBTEXT);
+        t.setPadding(dp(20), dp(16), dp(20), dp(6));
+        return t;
+    }
+
+    private TextView sheetText(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(15);
+        t.setTextColor(INK);
+        t.setPadding(dp(20), dp(4), dp(20), dp(4));
+        return t;
+    }
+
+    /** Full-width tappable sheet row; returns the row view. */
+    private TextView menuRow(LinearLayout parent, String text,
+                             View.OnClickListener listener) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setTextColor(INK);
+        t.setPadding(dp(20), dp(13), dp(20), dp(13));
+        t.setClickable(true);
+        t.setFocusable(true);
+        t.setBackgroundResource(android.R.drawable.list_selector_background);
+        t.setOnClickListener(listener);
+        parent.addView(t, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        return t;
+    }
+
+    /**
+     * Segmented choice row. Tapping a chip applies it immediately and
+     * re-renders the sheet content via refresh (so selection state and
+     * dependent rows stay truthful without closing the sheet).
+     */
+    private void choiceRow(LinearLayout parent, String[] labels, int selected,
+                           final Choice choice) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(16), dp(2), dp(16), dp(2));
+        for (int i = 0; i < labels.length; i++) {
+            final int pos = i;
+            TextView chip = new TextView(this);
+            chip.setText(labels[i]);
+            chip.setTextSize(14);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(6), dp(9), dp(6), dp(9));
+            chip.setClickable(true);
+            chip.setFocusable(true);
+            chip.setContentDescription(labels[i]
+                    + (pos == selected ? ", selected" : ""));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(pos == selected ? 0xFF8CAAEE : SURFACE0);
+            chip.setBackground(bg);
+            chip.setTextColor(pos == selected ? CRUST : INK);
+            if (pos == selected) chip.setTypeface(Typeface.DEFAULT_BOLD);
+            chip.setOnClickListener(v -> choice.onChoice(pos));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            row.addView(chip, lp);
+        }
+        parent.addView(row);
+    }
+
+    private LinearLayout sheetColumn() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(BG);
+        col.setPadding(0, 0, 0, dp(14));
+        return col;
+    }
+
+    private ScrollView sheetScroll(LinearLayout col) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.addView(col);
+        return scroll;
+    }
+
+    /** Game management: mode, new/restart, size, difficulty, pause, share. */
+    private void showGameSheet() {
+        final LinearLayout col = sheetColumn();
+        final AlertDialog[] holder = new AlertDialog[1];
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            col.removeAllViews();
+            String head = dailyMode
+                    ? "Daily · " + dailyDateInt / 10000 + "-"
+                      + String.format(java.util.Locale.US, "%02d-%02d",
+                            dailyDateInt / 100 % 100, dailyDateInt % 100)
+                      + " · streak " + effectiveDailyStreak()
+                    : "Endless · level " + level + " · solved " + completed;
+            col.addView(brandHeader(head));
+
+            col.addView(sectionLabel("MODE"));
+            choiceRow(col, new String[]{"Daily", "Endless"},
+                    dailyMode ? 0 : 1, pos -> {
+                        if (pos == 0 && !dailyMode) {
+                            if (holder[0] != null) holder[0].dismiss();
+                            loadDaily(false);
+                        } else if (pos == 1 && dailyMode) {
+                            if (holder[0] != null) holder[0].dismiss();
+                            loadLevel(level, false);
+                        }
+                    });
+
+            col.addView(sectionLabel("BOARD"));
+            if (!dailyMode) {
+                menuRow(col, "New puzzle  (level " + (level + 1) + ")", v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    loadLevel(level + 1);
+                });
+            }
+            if (GameState.manualRestartAvailable(dailyMode)) {
+                menuRow(col, "Restart this board", v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    restart();
+                });
+            } else if (boardSolved) {
+                col.addView(sheetText("Daily solved — locked until "
+                        + "tomorrow. No replay today, Captain."));
+            } else {
+                col.addView(sheetText("Daily boards can't be restarted "
+                        + "— one board for the whole day, Captain."));
+            }
+            if (!boardDone) {
+                menuRow(col, manualPaused ? "Resume" : "Pause", v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    setManualPaused(!manualPaused);
+                });
+            }
+            if (puzzle != null && boardSolved) {
+                menuRow(col, "View result", v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    showCompletion();
+                });
+                menuRow(col, "Share result", v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    shareResult(shareText(attempt.isClean()));
+                });
+            }
+
+            col.addView(sectionLabel("GRID SIZE  (endless)"));
+            int curSize = puzzle != null ? puzzle.n
+                    : Puzzle.sizeForLevel(level);
+            choiceRow(col, new String[]{"5×5", "6×6", "7×7", "8×8", "9×9"},
+                    curSize - 5, pos -> {
+                        int size = pos + 5;
+                        if (!dailyMode && size == curSize) return;
+                        if (holder[0] != null) holder[0].dismiss();
+                        // Size bands are level bands (existing semantics):
+                        // jump to the first level of that size.
+                        loadLevel(UiSpec.firstLevelForSize(size));
+                    });
+            col.addView(sheetText("Daily is always 7×7. Choosing a size "
+                    + "jumps to its first endless level."));
+
+            col.addView(sectionLabel("DIFFICULTY  (endless)"));
+            choiceRow(col,
+                    new String[]{"Any", "Easy", "Med", "Hard", "Expert", "Master"},
+                    diffPref, pos -> {
+                        if (pos == diffPref) return;
+                        diffPref = pos;
+                        save();
+                        if (dailyMode) { fill[0].run(); return; }
+                        if (holder[0] != null) holder[0].dismiss();
+                        Toast.makeText(this, "Difficulty: "
+                                + new String[]{"Any", "Easy", "Medium", "Hard",
+                                        "Expert", "Master"}[pos]
+                                + " — dealing a matching board",
+                                Toast.LENGTH_SHORT).show();
+                        loadLevel(level);
+                    });
+            col.addView(sheetText("Changing difficulty deals a new board "
+                    + "for the level. The daily board is fixed by date."));
+        };
+        fill[0].run();
+        holder[0] = showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col))
+                .setPositiveButton("Close", null));
+    }
+
+    /** Instructions overlay; tap outside or Close dismisses. */
+    private void showHelp() {
+        LinearLayout col = sheetColumn();
+        col.addView(brandHeader("One Mate per row, column & colour region"));
+        col.addView(sheetText(
+                "Place exactly one Mate in every row, every column and "
+                + "every colour region. No two Mates may touch — not even "
+                + "diagonally.\n\n"
+                + "Tap a square: ✕ mark (tap again to clear)\n"
+                + "Double-tap or long-press: place a Mate\n"
+                + "Drag: paint ✕ marks; drag starting on an ✕ to erase ✕ marks\n"
+                + "Placing a Mate automatically ✕-marks its row, column, "
+                + "colour region and touching squares. Those auto-✕ marks "
+                + "vanish if the Mate is removed; your own ✕ marks stay.\n\n"
+                + "A wrong Mate costs a heart. Lose all three and the "
+                + "board restarts, hearts refilled — retrying is always "
+                + "free, and your daily streak survives. Once you solve "
+                + "the daily it locks until tomorrow: no replay that day. "
+                + "Leaving the app keeps your exact board, marks, hearts "
+                + "and clock for when you return.\n\n"
+                + "Hint (light bulb) glows a square where a Mate belongs "
+                + "and costs 1 heart; re-tapping the same glowing hint is "
+                + "free, and hints are free in Zen mode. Spending your "
+                + "last heart on a hint restarts the board with the hint "
+                + "already showing.\n\n"
+                + "Draft (pencil) places ghost Mates to test a line of "
+                + "reasoning: free, never checked, never counts toward "
+                + "winning. Their eliminations preview faintly. Long-press "
+                + "Draft, or use Clear when it appears, to wipe ghosts.\n\n"
+                + "Grades describe the hardest technique the board needs:\n"
+                + "Easy — forced singles\n"
+                + "Medium — + pointing / locking\n"
+                + "Hard — + subsets only, no lookahead\n"
+                + "Expert — arc consistency / one-step lookahead\n"
+                + "Master — deep multi-step contradiction\n\n"
+                + "The clock only runs while you're actually playing this "
+                + "board — it pauses for sheets, dialogs and backgrounding. "
+                + "Tap the timer to pause. Timer behaviour (soft par / "
+                + "hard limit / strike) lives in Settings."));
+        showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col))
+                .setPositiveButton("Close", null));
+    }
+
+    /** Settings: zen, timer mode, draft availability, reset stats. */
+    private void showSettings() {
+        final LinearLayout col = sheetColumn();
+        Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            col.removeAllViews();
+            col.addView(brandHeader("Settings"));
+
+            col.addView(sectionLabel("ZEN MODE"));
+            choiceRow(col, new String[]{"Off", "On"}, zen ? 1 : 0, pos -> {
+                zen = pos == 1;
+                save();
+                // Toggling Zen pauses/resumes the countdown in place;
+                // elapsed and remaining are preserved, never reset.
+                updateStatus();
+                fill[0].run();
+            });
+            col.addView(sheetText("No hearts, free hints, no timer pressure."));
+
+            col.addView(sectionLabel("TIMER"));
+            choiceRow(col, new String[]{"Soft par", "Hard limit", "Strike"},
+                    timerMode, pos -> {
+                        if (pos == timerMode) return;
+                        timerMode = pos;
+                        save();
+                        updateStatus(); // mode change preserves the clock
+                        fill[0].run();
+                    });
+            col.addView(sheetText("Soft par: passing par just notes it. "
+                    + "Hard limit: timeout restarts the board. Strike: "
+                    + "timeout costs a heart and the clock resets."));
+
+            col.addView(sectionLabel("DRAFT MODE"));
+            choiceRow(col, new String[]{"Off", "On"}, draftEnabled ? 1 : 0,
+                    pos -> {
+                        draftEnabled = pos == 1;
+                        save();
+                        if (!draftEnabled) {
+                            draftMode = false;
+                            clearDrafts(false);
+                        }
+                        updateDraftUi();
+                        fill[0].run();
+                    });
+            col.addView(sheetText("Allow ghost-Mate drafting on the board."));
+
+            col.addView(sectionLabel("STATS"));
+            TextView reset = menuRow(col, "Reset stats…",
+                    v -> confirmResetStats());
+            reset.setTextColor(0xFFFF8A8A);
+            col.addView(sheetText("Wipes stats only; level, current board "
+                    + "and preferences are kept."));
+        };
+        fill[0].run();
+        showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col))
+                .setPositiveButton("Close", null));
+    }
+
+    /** Manual pause: clock holds, board hides behind a paused veil. */
+    void setManualPaused(boolean paused) {
+        if (puzzle == null || boardDone) paused = false;
+        manualPaused = paused;
+        long now = System.currentTimeMillis();
+        if (manualPaused) timer.pause(now);
+        else if (activityResumed && dialogDepth == 0) timer.resume(now);
+        updateStatus();
+        if (board != null) board.invalidate();
+        persistGameState();
+    }
+
+    private interface Choice { void onChoice(int pos); }
+
+    // ---- timer --------------------------------------------------------------
+    void resetTimer() {
+        long now = System.currentTimeMillis();
+        if (puzzle == null) { timer.reset(0, now); return; }
+        timer.reset(Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L, now);
+        boardDone = false;
+        boardSolved = false;
+        if (activityResumed && dialogDepth == 0 && !manualPaused) timer.resume(now);
+    }
+
+    /** Only ever called from a tick during active play. */
+    private void onTimerExpiry(int event) {
+        if (event == GameTimer.EVENT_SOFT_EXPIRY) {
+            Toast.makeText(this, "⏰ Par time passed — keep going, Captain",
+                    Toast.LENGTH_SHORT).show();
+        } else if (event == GameTimer.EVENT_HARD_EXPIRY) {
+            Toast.makeText(this, "⏰ Time! Board restarts", Toast.LENGTH_SHORT).show();
+            restart();
+        } else if (event == GameTimer.EVENT_STRIKE_EXPIRY) {
+            hearts--;
+            attempt.heartsLost++; attempt.strikes++;
+            if (hearts <= 0) { boardDone = true; lose(); }
+            else {
+                Toast.makeText(this, "⏰ Time! " + hearts + " ❤️ left, clock reset",
+                        Toast.LENGTH_SHORT).show();
+                timer.refill(System.currentTimeMillis());
+            }
+        }
+        updateStatus();
+        board.invalidate();
+    }
+
+    private String timerText() {
+        if (puzzle == null) return generating ? "···" : "0:00";
+        if (zen) return "∞";
+        long ms = Math.abs(timer.remainingMs);
+        long sec = (ms + 999) / 1000;
+        if (timer.overtime) sec = ms / 1000;
+        return String.format(java.util.Locale.US, "%s%d:%02d%s",
+                timer.overtime ? "+" : "", sec / 60, sec % 60,
+                manualPaused ? " ❚❚" : "");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+        // Background interval never counts: re-base the clock.
+        if (dialogDepth == 0 && !manualPaused) timer.resume(System.currentTimeMillis());
+        if (!timerRunning) {
+            timerRunning = true;
+            timerHandler.postDelayed(timerTick, 250);
+        }
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        activityResumed = false;
+        timer.pause(System.currentTimeMillis());
+        saveTimerState(); // elapsed/remaining preserved across switches
+        persistGameState(); // full state: quit and come back to this board
+        save();
+        timerRunning = false;
+        timerHandler.removeCallbacks(timerTick);
+    }
+
+    @Override protected void onDestroy() {
+        timerHandler.removeCallbacks(timerTick);
+        genPool.shutdownNow();
+        super.onDestroy();
+    }
+
+    /**
+     * Pause the clock while any dialog/sheet is open; resume only when
+     * the last one closes (sheets can stack, e.g. reset-stats confirm
+     * over Settings) and the player hasn't manually paused.
+     */
+    private AlertDialog showPausedDialog(AlertDialog.Builder builder) {
+        dialogDepth++;
+        timer.pause(System.currentTimeMillis());
+        AlertDialog dialog = builder.create();
+        dialog.setOnDismissListener(d -> {
+            dialogDepth = Math.max(0, dialogDepth - 1);
+            if (dialogDepth == 0 && activityResumed && !boardDone && !manualPaused)
+                timer.resume(System.currentTimeMillis());
+        });
+        dialog.show();
+        return dialog;
+    }
+
+    // Per-board timer preservation: elapsed/remaining/overtime keyed by
+    // level+difficulty, so switching away and back (or process death)
+    // resumes the same clock. Solved/restarted boards clear their entry.
+    private String timerKey() {
+        return dailyMode ? "daily" + dailyDateInt : level + ":" + diffPref;
+    }
+
+    private void saveTimerState() {
+        if (puzzle == null || boardDone) return;
+        java.util.Map<String, String> map = loadTimerStates();
+        map.put(timerKey(), timer.encodeState());
+        prefs.edit().putString("timerStates",
+                GameTimer.encodeStates(map)).apply();
+    }
+
+    private java.util.Map<String, String> loadTimerStates() {
+        return GameTimer.decodeStates(prefs.getString("timerStates", ""));
+    }
+
+    private void clearTimerState() {
+        java.util.Map<String, String> map = loadTimerStates();
+        if (map.remove(timerKey()) == null) return;
+        prefs.edit().putString("timerStates",
+                GameTimer.encodeStates(map)).apply();
+    }
+
+    private void restoreTimerState() {
+        long[] st = GameTimer.decodeState(loadTimerStates().get(timerKey()));
+        if (st == null) return;
+        long now = System.currentTimeMillis();
+        timer.restore(timer.parMs, st[0], st[1], st[2] == 1, now);
+        if (activityResumed && dialogDepth == 0 && !manualPaused) timer.resume(now);
+    }
+
+    // ---- full game-state persistence (see GameState) -------------------
+    // One snapshot slot per mode, so Daily <-> Endless switches and
+    // relaunch both restore the exact board. Written on every
+    // mutation and onPause; process-death safe via SharedPreferences.
+
+    private String snapshotKey() {
+        return dailyMode ? "savedDaily" : "savedEndless";
+    }
+
+    void persistGameState() {
+        if (puzzle == null || state == null) {
+            prefs.edit().putBoolean("lastModeDaily", dailyMode).apply();
+            return;
+        }
+        GameState g = new GameState();
+        g.dailyMode = dailyMode;
+        g.level = level;
+        g.diffPref = diffPref;
+        g.dailyDateInt = dailyDateInt;
+        g.n = puzzle.n;
+        g.grade = puzzle.grade();
+        g.state = state;
+        g.hearts = hearts;
+        g.hintR = hintR; g.hintC = hintC;
+        g.draftMode = draftMode;
+        g.manualPaused = manualPaused;
+        g.boardDone = boardDone;
+        g.boardSolved = boardSolved;
+        g.boardRestarts = boardRestarts;
+        g.zen = zen;
+        g.timerMode = timerMode;
+        g.draftEnabled = draftEnabled;
+        g.elapsedMs = timer.elapsedMs;
+        g.remainingMs = timer.remainingMs;
+        g.overtime = timer.overtime;
+        g.parMs = timer.parMs;
+        g.attempt.heartsLost = attempt.heartsLost;
+        g.attempt.hints = attempt.hints;
+        g.attempt.drafts = attempt.drafts;
+        g.attempt.strikes = attempt.strikes;
+        g.attempt.mistakes = attempt.mistakes;
+        g.attempt.actions = attempt.actions;
+        g.attempt.recorded = attempt.recorded;
+        g.undoEntries.addAll(undoStack.entriesOldestFirst());
+        prefs.edit().putString(snapshotKey(), g.encode())
+                .putBoolean("lastModeDaily", dailyMode).apply();
+    }
+
+    private GameState savedSnapshot(String key) {
+        return GameState.decode(prefs.getString(key, null));
+    }
+
+    /** Apply a snapshot onto a freshly regenerated identical puzzle. */
+    private void applySnapshot(GameState g) {
+        state = g.state;
+        hearts = g.hearts;
+        hintR = g.hintR; hintC = g.hintC;
+        // Settings (zen/timerMode/draftEnabled) are global prefs and
+        // win over the snapshot copy; only per-board toggles restore.
+        draftMode = g.draftMode && draftEnabled;
+        manualPaused = g.manualPaused && !g.boardDone;
+        boardDone = g.boardDone;
+        boardSolved = g.boardSolved;
+        boardRestarts = g.boardRestarts;
+        attempt.heartsLost = g.attempt.heartsLost;
+        attempt.hints = g.attempt.hints;
+        attempt.drafts = g.attempt.drafts;
+        attempt.strikes = g.attempt.strikes;
+        attempt.mistakes = g.attempt.mistakes;
+        attempt.actions = g.attempt.actions;
+        attempt.recorded = g.attempt.recorded;
+        undoStack.restoreAll(g.undoEntries);
+        recountCats();
+        long par = Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L;
+        long now = System.currentTimeMillis();
+        timer.restore(par, g.elapsedMs, g.remainingMs, g.overtime, now);
+        if (activityResumed && dialogDepth == 0 && !manualPaused && !boardDone)
+            timer.resume(now);
+        save();
+    }
+
+    private void dealFresh(Puzzle p) {
+        state = new int[p.n][p.n];
+        if (!dailyMode) restoreDrafts(); // legacy endless drafts
+        hearts = 3;
+        catsPlaced = 0;
+        boardSolved = false;
+        resetTimer();
+        resetAttempt();
+        restoreTimerState(); // legacy per-board clock, if any
+    }
+
+    /** Locked daily with no snapshot (e.g. solved before v1.11). */
+    private void dealLockedDaily(Puzzle p) {
+        state = new int[p.n][p.n];
+        for (int r = 0; r < p.n; r++)
+            state[r][p.solutionCol[r]] = Eliminations.MATE;
+        catsPlaced = p.n;
+        hearts = 3;
+        draftMode = false;
+        manualPaused = false;
+        boardDone = true;
+        boardSolved = true;
+        resetAttempt();
+        attempt.recorded = true;
+        long par = Puzzle.parSeconds(p.n, p.grade()) * 1000L;
+        long elapsed = 0;
+        // Recover the result from the stats log if it is there.
+        java.util.List<Stats.Record> log =
+                Stats.parseLog(prefs.getString("statsLog", ""));
+        for (int i = log.size() - 1; i >= 0; i--) {
+            Stats.Record r = log.get(i);
+            if ("daily".equals(r.mode) && r.level == dailyDateInt
+                    && r.result == Stats.RESULT_SOLVED) {
+                elapsed = r.timeMs;
+                hearts = Math.max(0, 3 - r.heartsLost);
+                attempt.heartsLost = r.heartsLost;
+                attempt.hints = r.hintsSpent;
+                attempt.drafts = r.draftsUsed;
+                attempt.strikes = r.strikes;
+                boardRestarts = r.restarts;
+                break;
+            }
+        }
+        long now = System.currentTimeMillis();
+        timer.restore(par, elapsed, par - elapsed, elapsed > par, now);
+    }
+
+    /** Record a discarded saved Endless board as abandoned (once:
+     *  untouched/short attempts skip, as with live attempts). */
+    private void recordAbandonedSnapshot(GameState g) {
+        if (g.attempt.recorded || g.boardSolved) return;
+        if (g.attempt.actions == 0 && g.elapsedMs < 5000) return;
+        Stats.Record r = new Stats.Record(System.currentTimeMillis(),
+                "endless", g.level, g.n, g.grade, Stats.RESULT_ABANDONED,
+                g.elapsedMs, g.parMs, g.attempt.heartsLost, g.attempt.hints,
+                g.attempt.drafts, g.attempt.strikes, g.boardRestarts, false);
+        stats.add(r);
+        String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
+        prefs.edit().putString("statsLog", log).apply();
+        persistStats();
+    }
+
+    void loadLevel(final int lvl) { loadLevel(lvl, true); }
+
+    void loadLevel(final int lvl, boolean abandonCurrent) {
+        final int generation = ++loadGeneration;
+        final boolean wasDaily = dailyMode;
+        persistGameState(); // outgoing board, under its own mode key
+        // Only same-mode board replacement abandons the attempt;
+        // Daily <-> Endless switches pause it (snapshot restores it).
+        if (abandonCurrent && !dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
+        dailyMode = false;
+        manualPaused = false;
+        boardDone = false;
+        boardSolved = false;
+        boardRestarts = 0;
+        level = lvl;
+        generating = true;
+        puzzle = null;
+        hintR = hintC = -1;
+        undoStack.clear();
+        prefs.edit().putBoolean("lastModeDaily", false).apply();
+        updateStatus();
+        board.invalidate();
+        final GameState snapshot = savedSnapshot("savedEndless");
+        if (snapshot != null && !snapshot.matchesEndless(lvl, diffPref)) {
+            // Explicit Endless discard (new/size/difficulty): record
+            // abandoned once, slot not kept for replay. When the
+            // discarded board is the current one, recordAttempt
+            // above already did it; from Daily, record the slot.
+            if (wasDaily) recordAbandonedSnapshot(snapshot);
+            prefs.edit().remove("savedEndless").apply();
+        }
+        genPool.execute(() -> {
+            final Puzzle p = Puzzle.forLevel(lvl, diffPref);
+            ui.post(() -> {
+                if (generation != loadGeneration) return; // superseded
+                puzzle = p;
+                generating = false;
+                if (snapshot != null && snapshot.matchesEndless(lvl, diffPref)
+                        && snapshot.n == p.n) {
+                    applySnapshot(snapshot);
+                } else {
+                    dealFresh(p);
+                }
+                save();
+                persistGameState();
+                updateStatus();
+                updateDraftUi();
+                board.invalidate();
+                if (boardDone && !boardSolved) lose();
+            });
+        });
+    }
+
+    static int dateInt(java.util.Calendar cal) {
+        return cal.get(java.util.Calendar.YEAR) * 10000
+                + (cal.get(java.util.Calendar.MONTH) + 1) * 100
+                + cal.get(java.util.Calendar.DAY_OF_MONTH);
+    }
+
+    static int todayInt() {
+        return dateInt(java.util.Calendar.getInstance());
+    }
+
+    /** Daily streak as displayed: missed full day = 0, yesterday
+     *  solved + today pending = still alive. */
+    private int effectiveDailyStreak() {
+        return GameState.effectiveDailyStreak(
+                effectiveDailyStreak(),
+                prefs.getInt("lastDailyDone", 0),
+                todayInt(), yesterdayInt());
+    }
+
+    static int yesterdayInt() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        return dateInt(cal);
+    }
+
+    void loadDaily() { loadDaily(true); }
+
+    /** Daily mode: deterministic 7x7 from the local date (see Puzzle).
+     *  Once solved, today's daily is locked: no replay/restart until
+     *  tomorrow (stats reset reopens it). Mid-attempt restarts after
+     *  losing hearts stay allowed until solved. */
+    void loadDaily(boolean abandonCurrent) {
+        final int generation = ++loadGeneration;
+        persistGameState();
+        if (abandonCurrent && dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
+        boardRestarts = 0;
+        dailyMode = true;
+        manualPaused = false;
+        boardDone = false;
+        boardSolved = false;
+        dailyDateInt = todayInt();
+        generating = true;
+        puzzle = null;
+        hintR = hintC = -1;
+        undoStack.clear();
+        prefs.edit().putBoolean("lastModeDaily", true).apply();
+        updateStatus();
+        board.invalidate();
+        final int dateInt = dailyDateInt;
+        final GameState snapshot = savedSnapshot("savedDaily");
+        final boolean locked = GameState.dailyLocked(
+                prefs.getInt("lastDailyDone", 0), dateInt);
+        if (effectiveDailyStreak() == 0
+                && prefs.getInt("dailyStreak", 0) != 0)
+            prefs.edit().putInt("dailyStreak", 0).apply();
+        genPool.execute(() -> {
+            final Puzzle p = Puzzle.forDaily(dateInt);
+            ui.post(() -> {
+                if (generation != loadGeneration) return; // superseded
+                puzzle = p;
+                generating = false;
+                if (snapshot != null && snapshot.matchesDaily(dateInt)
+                        && snapshot.n == p.n
+                        && (!locked || snapshot.boardSolved)) {
+                    applySnapshot(snapshot);
+                } else if (locked) {
+                    dealLockedDaily(p);
+                } else {
+                    dealFresh(p);
+                }
+                persistGameState();
+                updateStatus();
+                updateDraftUi();
+                board.invalidate();
+                if (boardSolved) {
+                    Toast.makeText(this, "📅 Daily solved — locked until "
+                            + "tomorrow. View result in the game menu ⚓",
+                            Toast.LENGTH_LONG).show();
+                } else if (boardDone) {
+                    lose();
+                }
+            });
+        });
+    }
+
+    /**
+     * Internal restart: Endless manual restart, heart exhaustion,
+     * last-heart hint, hard timer expiry. Daily manual restart is
+     * unavailable in the menu (see GameState.manualRestartAvailable)
+     * and a solved daily never restarts. Existing behaviour kept:
+     * attempt recorded as restarted, hearts refilled, counters and
+     * clock reset, solve streak unchanged.
+     */
+    private void restart() {
+        if (puzzle == null) return;
+        if (dailyMode && boardSolved) return; // daily locked once solved
+        manualPaused = false;
+        recordAttempt(Stats.RESULT_RESTARTED);
+        boardRestarts++;
+        pushUndo();
+        saveDraftsCleared();
+        state = new int[puzzle.n][puzzle.n];
+        hearts = 3;
+        catsPlaced = 0;
+        hintR = hintC = -1;
+        resetTimer();
+        resetAttempt();
+        updateStatus();
+        board.invalidate();
+        persistGameState();
+    }
+
+    private void pushUndo() {
+        if (state == null) return;
+        undoStack.push(state, hearts);
+    }
+
+    private void undo() {
+        if (undoStack.isEmpty() || puzzle == null || boardDone) return;
+        UndoStack.Entry entry = undoStack.pop();
+        state = entry.state;
+        hearts = entry.hearts;
+        recountCats();
+        hintR = hintC = -1;
+        updateStatus();
+        board.invalidate();
+        persistGameState();
+    }
+
+    private void recountCats() {
+        catsPlaced = 0;
+        for (int[] row : state) for (int v : row) if (v == Eliminations.MATE) catsPlaced++;
+    }
+
+    /**
+     * Hint: highlight one cell where a Mate belongs. Costs one heart,
+     * except in Zen mode. Re-tapping while the same hint is still glowing
+     * (and its Mate not yet placed) is free — no double-charging.
+     * On the last heart, confirm first: spending it restarts the board,
+     * and the hint is then shown on the fresh attempt at no extra charge,
+     * so the heart buys a restarted board with a head start.
+     */
+    private void hint() {
+        if (puzzle == null || generating || boardDone) return;
+        int[] target = hintTarget();
+        int decision = HintPolicy.decide(target != null,
+                target != null && hintR == target[0] && hintC == target[1],
+                zen, hearts);
+        if (decision == HintPolicy.NO_TARGET) return;
+        if (decision == HintPolicy.ALREADY_SHOWING) {
+            Toast.makeText(this, "That hint is already showing — no extra charge ⚓",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (decision == HintPolicy.FREE_ZEN) {
+            attempt.hints++; attempt.actions++;
+            showHint(target);
+            Toast.makeText(this, "A Mate belongs on the glowing square ⚓",
+                    Toast.LENGTH_SHORT).show();
+            persistGameState();
+            return;
+        }
+        if (decision == HintPolicy.LAST_HEART_CONFIRM) {
+            showPausedDialog(new AlertDialog.Builder(this)
+                    .setTitle("💡 Spend your last heart?")
+                    .setMessage("A hint costs 1 ❤️ and this is your last one. "
+                            + "Spending it restarts the board — hearts refilled, "
+                            + "marks cleared — with the hint already glowing on "
+                            + "the fresh attempt, at no extra charge.")
+                    .setPositiveButton("Spend & restart", (d, w) -> {
+                        attempt.hints++; attempt.heartsLost++; attempt.actions++;
+                        restart();
+                        attempt.hints = 1; // glowing head-start hint: no clean solve
+                        int[] fresh = hintTarget();
+                        if (fresh != null) showHint(fresh);
+                        Toast.makeText(this,
+                                "💔 Last heart spent — fresh board, hint showing ⚓",
+                                Toast.LENGTH_LONG).show();
+                        updateStatus();
+                        persistGameState();
+                    })
+                    .setNegativeButton("Keep my heart", null));
+            return;
+        }
+        hearts--;
+        attempt.heartsLost++; attempt.hints++; attempt.actions++;
+        capUndoHearts();
+        showHint(target);
+        Toast.makeText(this, "💡 Hint used — 1 ❤️ spent, " + hearts
+                        + " left. A Mate belongs on the glowing square ⚓",
+                Toast.LENGTH_LONG).show();
+        updateStatus();
+        persistGameState();
+    }
+
+    /** First row whose solution Mate is not placed yet, or null if none. */
+    private int[] hintTarget() {
+        for (int r = 0; r < puzzle.n; r++) {
+            int c = puzzle.solutionCol[r];
+            if (state[r][c] != Eliminations.MATE) return new int[]{r, c};
+        }
+        return null;
+    }
+
+    private void showHint(int[] target) {
+        hintR = target[0]; hintC = target[1];
+        board.invalidate();
+    }
+
+    /** A spent hint heart is not refundable by undoing an earlier move. */
+    private void capUndoHearts() {
+        undoStack.capHearts(hearts);
+    }
+
+    // ---- draft mode ---------------------------------------------------------
+    private void updateDraftUi() {
+        if (draftButton != null) {
+            draftButton.setVisibility(draftEnabled ? View.VISIBLE : View.GONE);
+            draftButton.active = draftMode;
+            draftButton.invalidate();
+        }
+        refreshClearDrafts();
+        updateStatus();
+        if (board != null) board.invalidate();
+    }
+
+    private boolean hasDrafts() {
+        if (state == null) return false;
+        for (int[] row : state)
+            for (int v : row) if (v == Eliminations.DRAFT) return true;
+        return false;
+    }
+
+    /** Clear-drafts control is contextual: only while ghosts exist. */
+    void refreshClearDrafts() {
+        if (clearDraftsButton == null) return;
+        clearDraftsButton.setVisibility(
+                draftEnabled && hasDrafts() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Tap in Draft mode: place/remove a ghost Mate. Free, never checked. */
+    void toggleDraft(int r, int c) {
+        if (puzzle == null || !draftEnabled || boardDone) return;
+        if (isAutoX(r, c)) return; // eliminated by a placed Mate
+        if (state[r][c] == Eliminations.DRAFT) { pushUndo(); state[r][c] = Eliminations.EMPTY; }
+        else if (state[r][c] == Eliminations.EMPTY) {
+            pushUndo(); state[r][c] = Eliminations.DRAFT; attempt.drafts++; attempt.actions++;
+        }
+        else return; // real Mate / X marks are not draftable
+        saveDrafts();
+        refreshClearDrafts();
+        board.invalidate();
+        persistGameState();
+    }
+
+    private void clearDrafts(boolean toast) {
+        if (state == null) { saveDraftsCleared(); return; }
+        boolean any = hasDrafts();
+        if (any) {
+            pushUndo();
+            for (int r = 0; r < state.length; r++)
+                for (int c = 0; c < state.length; c++)
+                    if (state[r][c] == Eliminations.DRAFT) state[r][c] = Eliminations.EMPTY;
+        }
+        saveDraftsCleared();
+        refreshClearDrafts();
+        if (board != null) board.invalidate();
+        persistGameState();
+        if (toast) Toast.makeText(this, any ? "Drafts cleared" : "No drafts to clear",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /** Drafts persist across app restart for the same level+preference board. */
+    private void saveDrafts() {
+        if (puzzle == null || state == null || dailyMode) return;
+        StringBuilder sb = new StringBuilder();
+        sb.append(level).append(':').append(diffPref);
+        for (int r = 0; r < puzzle.n; r++)
+            for (int c = 0; c < puzzle.n; c++)
+                if (state[r][c] == Eliminations.DRAFT) sb.append(':').append(r).append(',').append(c);
+        prefs.edit().putString("drafts", sb.toString()).apply();
+    }
+
+    private void saveDraftsCleared() {
+        prefs.edit().remove("drafts").apply();
+    }
+
+    private void restoreDrafts() {
+        if (!draftEnabled) return;
+        String saved = prefs.getString("drafts", null);
+        if (saved == null) return;
+        String[] parts = saved.split(":");
+        try {
+            if (parts.length < 3 || Integer.parseInt(parts[0]) != level
+                    || Integer.parseInt(parts[1]) != diffPref) return;
+            for (int i = 2; i < parts.length; i++) {
+                String[] rc = parts[i].split(",");
+                int r = Integer.parseInt(rc[0]), c = Integer.parseInt(rc[1]);
+                if (r >= 0 && r < puzzle.n && c >= 0 && c < puzzle.n
+                        && state[r][c] == Eliminations.EMPTY) state[r][c] = Eliminations.DRAFT;
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * Two sections: info bar (timer, grade pill, size, streak)
+     * and board strip (bubbles left, hearts right). Mode text
+     * lives in the top game pill. Rest lives in the sheets.
+     */
+    void updateStatus() {
+        if (timerView == null) return;
+        timerView.setText(timerText());
+        boolean low = !zen && puzzle != null && !manualPaused
+                && (timer.overtime || timer.remainingMs < 30000);
+        timerView.setTextColor(low ? 0xFFE78284 : INK); // Frappé red when low
+
+        int grade = puzzle != null ? puzzle.grade() : 0;
+        gradePill.setText(UiSpec.gradeShort(grade));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(9));
+        pillBg.setColor(gradeColor(grade));
+        gradePill.setBackground(pillBg);
+        gradePill.setTextColor(grade == 0 ? SUBTEXT : CRUST);
+        gradePill.setContentDescription(puzzle != null
+                ? "Difficulty " + Puzzle.gradeName(grade) + ", "
+                  + Puzzle.gradeDescriptor(grade) : "Difficulty");
+
+        int size = puzzle != null ? puzzle.n : Puzzle.sizeForLevel(level);
+        sizeView.setText(size + "×" + size);
+        sizeView.setContentDescription(size + " by " + size + " grid");
+        int streak = dailyMode ? effectiveDailyStreak()
+                : (stats != null ? stats.currentStreak : 0);
+        streakView.setText(String.valueOf(streak));
+        String streakDesc = dailyMode
+                ? "Daily streak " + streak
+                : "Solve streak " + streak + ", endless level " + level;
+        streakView.setContentDescription(streakDesc);
+        if (streakBox != null) streakBox.setContentDescription(streakDesc);
+        if (gameButton != null) {
+            gameButton.modeText = dailyMode ? "Daily" : "Endless";
+            gameButton.setContentDescription(dailyMode
+                    ? "Game menu, daily puzzle"
+                    : "Game menu, endless level " + level);
+            gameButton.invalidate();
+        }
+
+        heartsView.zen = zen;
+        heartsView.hearts = hearts;
+        heartsView.setContentDescription(zen ? "Zen mode, no hearts"
+                : hearts + " of 3 hearts left");
+        heartsView.invalidate();
+
+        bubblesView.total = size;
+        bubblesView.filled = catsPlaced;
+        bubblesView.setContentDescription(catsPlaced + " of " + size
+                + " Mates placed");
+        bubblesView.invalidate();
+
+        if (hintButton != null) {
+            // Tiny badge: hearts a hint would leave / has to spend.
+            hintButton.badge = zen ? "∞" : String.valueOf(Math.max(0, hearts));
+            hintButton.setContentDescription(zen
+                    ? "Hint, free in Zen mode"
+                    : "Hint, costs one heart, " + hearts + " left");
+            hintButton.invalidate();
+        }
+        if (undoButton != null) {
+            undoButton.dimmed = undoStack.isEmpty();
+            undoButton.invalidate();
+        }
+        refreshClearDrafts();
+    }
+
+    /** Grade colours, gentle -> alarming: green/teal/yellow/peach/red. */
+    static int gradeColor(int grade) {
+        int[] colors = {SURFACE0, 0xFFA6D189, 0xFF81C8BE,
+                0xFFE5C890, 0xFFEF9F76, 0xFFE78284};
+        return colors[Math.max(0, Math.min(5, grade))];
+    }
+
+    /** Derived auto-X: empty cell eliminated by a placed Mate. */
+    private boolean isAutoX(int r, int c) {
+        return puzzle != null && state != null
+                && Eliminations.isAutoX(puzzle.region, state, r, c);
+    }
+
+    /** Place/remove a Mate. Wrong cell costs a heart (unless zen). */
+    void toggleCat(int r, int c) {
+        if (puzzle == null || boardDone) return;
+        // Auto-X cells are logically eliminated by a correct Mate:
+        // ignore placement attempts there instead of costing a heart
+        // for an accidental double-tap/long-press.
+        if (isAutoX(r, c)) return;
+        if (state[r][c] == Eliminations.MATE) {
+            pushUndo();
+            state[r][c] = Eliminations.EMPTY;
+            catsPlaced--;
+        } else if (state[r][c] == Eliminations.WRONG_X) {
+            return; // permanent red X this attempt
+        } else {
+            pushUndo();
+            if (puzzle.solutionCol[r] == c) {
+                state[r][c] = Eliminations.MATE;
+                catsPlaced++;
+                attempt.actions++;
+                if (hintR == r && hintC == c) hintR = hintC = -1;
+                if (catsPlaced == puzzle.n) { win(); }
+            } else {
+                state[r][c] = Eliminations.WRONG_X;
+                attempt.mistakes++; attempt.strikes++; attempt.actions++;
+                if (!zen) {
+                    hearts--;
+                    attempt.heartsLost++;
+                    if (hearts <= 0) { lose(); }
+                    else Toast.makeText(this, "No Mate there! " + hearts + " ❤️ left",
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "No Mate there ⚓", Toast.LENGTH_SHORT).show();
+                }
+            }
+        }
+        updateStatus();
+        board.invalidate();
+        persistGameState();
+    }
+
+    void toggleX(int r, int c) {
+        if (puzzle == null || boardDone) return;
+        // Tapping an auto-X is a no-op: it is derived, not manual
+        // state, so there is nothing to toggle and no action counts.
+        // (A manual X underneath an elimination can still be tapped
+        // off; the derived auto-X then simply remains visible.)
+        if (isAutoX(r, c)) return;
+        if (state[r][c] == Eliminations.EMPTY) { pushUndo(); state[r][c] = Eliminations.MANUAL_X; attempt.actions++; }
+        else if (state[r][c] == Eliminations.MANUAL_X) { pushUndo(); state[r][c] = Eliminations.EMPTY; }
+        else return;
+        updateStatus();
+        board.invalidate();
+        persistGameState();
+    }
+
+    /** One cell of a drag stroke (paint or erase, see DragStroke). */
+    void dragApply(int r, int c, int mode) {
+        if (puzzle == null || boardDone) return;
+        if (DragStroke.apply(puzzle.region, state, r, c, mode))
+            board.invalidate();
+    }
+
+    private void win() {
+        boardDone = true;
+        boardSolved = true;
+        if (!dailyMode) completed++;
+        else if (prefs.getInt("lastDailyDone", 0) != dailyDateInt) {
+            int streak = GameState.nextDailyStreak(
+                    prefs.getInt("dailyStreak", 0),
+                    prefs.getInt("lastDailyDone", 0),
+                    dailyDateInt, yesterdayInt());
+            prefs.edit().putInt("lastDailyDone", dailyDateInt)
+                    .putInt("dailyStreak", streak)
+                    .putInt("dailyBestStreak", Math.max(streak,
+                            prefs.getInt("dailyBestStreak", 0)))
+                    .apply();
+        }
+        save();
+        recordAttempt(Stats.RESULT_SOLVED);
+        persistGameState(); // solved board + daily lock survive relaunch
+        showCompletion();
+    }
+
+    private LinearLayout resultRow(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(7), dp(20), dp(7));
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(14);
+        l.setTextColor(SUBTEXT);
+        row.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextSize(15);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTextColor(INK);
+        row.addView(v);
+        return row;
+    }
+
+    private TextView completionButton(String label, boolean primary,
+                                      View.OnClickListener listener) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(15);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(6), dp(12), dp(6), dp(12));
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setContentDescription(label);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(primary ? 0xFF8CAAEE : SURFACE0);
+        b.setBackground(bg);
+        b.setTextColor(primary ? CRUST : INK);
+        if (primary) b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /**
+     * Designed completion sheet (daily + endless parity): brand,
+     * headline, grade pill, time-vs-par bar, hearts/hints/clean,
+     * flame streak, stats rows, Share + Done/Next actions.
+     * Also reopenable for a locked daily via the game menu.
+     */
+    private void showCompletion() {
+        if (puzzle == null) return;
+        boolean clean = attempt.isClean();
+        int grade = puzzle.grade();
+        LinearLayout col = sheetColumn();
+        String head = dailyMode
+                ? "Daily · " + dailyDateInt / 10000 + "-"
+                  + String.format(java.util.Locale.US, "%02d-%02d",
+                        dailyDateInt / 100 % 100, dailyDateInt % 100)
+                : "Endless · Level " + level + " · "
+                  + puzzle.n + "×" + puzzle.n;
+        col.addView(brandHeader(head));
+
+        TextView headline = new TextView(this);
+        headline.setText(dailyMode ? "Daily solved!" : "Level solved!");
+        headline.setTextSize(26);
+        headline.setTypeface(Typeface.DEFAULT_BOLD);
+        headline.setTextColor(INK);
+        headline.setGravity(Gravity.CENTER);
+        headline.setPadding(0, dp(8), 0, dp(2));
+        col.addView(headline);
+        TextView sub = sheetText(clean
+                ? "✨ Clean solve — no hearts, no hints!"
+                : "Every Mate found his spot. Nicely done, Captain.");
+        sub.setGravity(Gravity.CENTER);
+        col.addView(sub);
+
+        // grade pill + size, centred
+        LinearLayout pillRow = new LinearLayout(this);
+        pillRow.setGravity(Gravity.CENTER);
+        pillRow.setPadding(0, dp(10), 0, dp(4));
+        TextView pill = new TextView(this);
+        pill.setText(UiSpec.gradeShort(grade) + " · "
+                + Puzzle.gradeDescriptor(grade));
+        pill.setTextSize(12);
+        pill.setTypeface(Typeface.DEFAULT_BOLD);
+        pill.setTextColor(CRUST);
+        pill.setPadding(dp(12), dp(5), dp(12), dp(5));
+        GradientDrawable pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(12));
+        pillBg.setColor(gradeColor(grade));
+        pill.setBackground(pillBg);
+        pillRow.addView(pill);
+        col.addView(pillRow);
+
+        // time vs par bar
+        col.addView(sectionLabel("TIME VS PAR"));
+        long elapsed = timer.elapsedMs, par = Math.max(1, timer.parMs);
+        LinearLayout bar = new LinearLayout(this);
+        GradientDrawable barBg = new GradientDrawable();
+        barBg.setCornerRadius(dp(7));
+        barBg.setColor(SURFACE0);
+        bar.setBackground(barBg);
+        float frac = Math.min(1f, (float) elapsed / Math.max(elapsed, par));
+        View fill = new View(this);
+        GradientDrawable fillBg = new GradientDrawable();
+        fillBg.setCornerRadius(dp(7));
+        fillBg.setColor(elapsed <= par ? 0xFFA6D189 : 0xFFEF9F76);
+        fill.setBackground(fillBg);
+        bar.addView(fill, new LinearLayout.LayoutParams(0, dp(14),
+                Math.max(0.02f, frac)));
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, dp(14),
+                Math.max(0.001f, 1f - frac)));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        barLp.setMargins(dp(20), dp(2), dp(20), dp(4));
+        col.addView(bar, barLp);
+        String delta = elapsed <= par
+                ? "under par by " + fmtTime(par - elapsed)
+                : "over par by " + fmtTime(elapsed - par);
+        col.addView(resultRow(fmtTime(elapsed) + "  ·  " + delta,
+                "par " + fmtTime(par)));
+
+        // hearts + hints + clean
+        LinearLayout marks = new LinearLayout(this);
+        marks.setGravity(Gravity.CENTER_VERTICAL);
+        marks.setPadding(dp(20), dp(8), dp(20), dp(2));
+        HeartsView heartsView2 = new HeartsView(this);
+        heartsView2.scale = layout.unit;
+        heartsView2.hearts = hearts;
+        heartsView2.zen = zen;
+        marks.addView(heartsView2, new LinearLayout.LayoutParams(
+                dp(layout.heartsWidthDp), dp(30)));
+        TextView hints = new TextView(this);
+        hints.setText("💡 Hints " + attempt.hints
+                + (clean ? "   ✨ Clean" : ""));
+        hints.setTextSize(15);
+        hints.setTextColor(INK);
+        LinearLayout.LayoutParams hintsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintsLp.setMargins(dp(16), 0, 0, 0);
+        marks.addView(hints, hintsLp);
+        col.addView(marks);
+
+        // flame streak
+        int streak = dailyMode ? effectiveDailyStreak()
+                : stats.currentStreak;
+        LinearLayout streakRow = new LinearLayout(this);
+        streakRow.setGravity(Gravity.CENTER_VERTICAL);
+        streakRow.setPadding(dp(20), dp(4), dp(20), dp(4));
+        IconView flame = new IconView(this, IconView.FLAME, null);
+        flame.scale = layout.unit * 0.92f;
+        flame.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        streakRow.addView(flame, new LinearLayout.LayoutParams(
+                dp(Math.round(24 * layout.unit)),
+                dp(Math.round(30 * layout.unit))));
+        TextView streakText = new TextView(this);
+        streakText.setText("  " + streak + (dailyMode
+                ? " day daily streak" : " solve streak"));
+        streakText.setTextSize(16);
+        streakText.setTypeface(Typeface.DEFAULT_BOLD);
+        streakText.setTextColor(INK);
+        streakRow.addView(streakText);
+        col.addView(streakRow);
+
+        col.addView(sectionLabel("LOGBOOK"));
+        col.addView(resultRow("Solved total",
+                String.valueOf(stats.totalSolved())));
+        col.addView(resultRow("Solve streak",
+                stats.currentStreak + "  ·  best " + stats.bestStreak));
+        if (dailyMode) {
+            col.addView(resultRow("Daily streak",
+                    effectiveDailyStreak() + "  ·  best "
+                    + prefs.getInt("dailyBestStreak", 0)));
+            col.addView(resultRow("Next daily", "tomorrow — locked today"));
+        } else {
+            col.addView(resultRow("Hearts lost",
+                    String.valueOf(attempt.heartsLost)));
+        }
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout actions = new LinearLayout(this);
+        actions.setPadding(dp(16), dp(16), dp(16), dp(6));
+        final String share = shareText(clean);
+        actions.addView(completionButton("Share", false, v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            shareResult(share);
+        }));
+        if (dailyMode) {
+            actions.addView(completionButton("Endless", false, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                loadLevel(level, false);
+            }));
+            actions.addView(completionButton("Done", true, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+            }));
+        } else {
+            actions.addView(completionButton("Done", false, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+            }));
+            actions.addView(completionButton("Next level", true, v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                loadLevel(level + 1);
+            }));
+        }
+        col.addView(actions);
+        holder[0] = showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col))
+                .setCancelable(false));
+    }
+
+    // ---- stats recording ----------------------------------------------------
+    private void resetAttempt() {
+        timer.clearElapsed(); // fresh attempt
+        attempt.reset();
+    }
+
+    /**
+     * Record the current attempt once. Untouched boards (no actions and
+     * under 5s) aren't recorded, so restart/difficulty spam stays clean.
+     * Solved attempts always record.
+     */
+    private void recordAttempt(int result) {
+        if (puzzle == null || !attempt.shouldRecord(result, timer.elapsedMs))
+            return;
+        boolean clean = result == Stats.RESULT_SOLVED && attempt.isClean();
+        Stats.Record r = new Stats.Record(System.currentTimeMillis(),
+                dailyMode ? "daily" : "endless",
+                dailyMode ? dailyDateInt : level,
+                puzzle.n, puzzle.grade(), result,
+                timer.elapsedMs, timer.parMs, attempt.heartsLost, attempt.hints,
+                attempt.drafts, attempt.strikes, boardRestarts, clean);
+        stats.add(r);
+        String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
+        prefs.edit().putString("statsLog", log).apply();
+        persistStats();
+        if (result != Stats.RESULT_ABANDONED) clearTimerState();
+        attempt.recorded = true;
+    }
+
+    private void persistStats() {
+        prefs.edit().putString("statsAgg", stats.encode()).apply();
+    }
+
+    /**
+     * Settings → Reset stats. Local-only (Android is fully offline).
+     * Design choice: endless level progress, the current board, and all
+     * settings/preferences are kept; only stats are wiped. The legacy
+     * "completed" solved total is wiped too, since it feeds stats.
+     */
+    private void confirmResetStats() {
+        AlertDialog dialog = showPausedDialog(new AlertDialog.Builder(this)
+                .setTitle("Reset stats?")
+                .setMessage("This permanently wipes your local Matedoku stats:\n"
+                        + "• Board records and history\n"
+                        + "• Aggregates, mastery, and time-vs-par\n"
+                        + "• Solve and daily streaks\n"
+                        + "• Milestones and solved totals\n\n"
+                        + "Kept: endless level " + level + ", the current board, "
+                        + "and all settings/preferences.\n\n"
+                        + "This cannot be undone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset stats", (d, w) -> resetStats()));
+        Button destructive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (destructive != null) destructive.setTextColor(0xFFFF8A8A);
+        Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (cancel != null) cancel.requestFocus(); // safe default
+    }
+
+    private void resetStats() {
+        stats.reset();
+        completed = 0;
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : Stats.RESET_PREF_KEYS) editor.remove(key);
+        // Store an explicit empty aggregate (rather than leaving the key
+        // absent) so the pre-v1.4 legacy migration can never re-seed it.
+        editor.putString("statsAgg", stats.encode())
+                .putInt("completed", 0);
+        editor.commit();
+
+        // The current board stays playable. If its attempt has not been
+        // recorded yet, start its stats accounting from the reset point
+        // so pre-reset hearts/hints/time do not resurrect in new stats.
+        if (!attempt.recorded) {
+            attempt.reset();
+            boardRestarts = 0;
+            timer.clearElapsed();
+        }
+        // Stats reset is the one exception to the daily lock: a
+        // solved daily (current or saved) reopens for a fresh attempt.
+        GameState savedDaily = savedSnapshot("savedDaily");
+        if (savedDaily != null && savedDaily.boardSolved)
+            prefs.edit().remove("savedDaily").apply();
+        updateStatus();
+        board.invalidate();
+        Toast.makeText(this, "📊 Stats reset — fresh logbook, Captain",
+                Toast.LENGTH_SHORT).show();
+        if (dailyMode && boardSolved) loadDaily(false);
+        else persistGameState();
+    }
+
+    private static String fmtTime(long ms) {
+        long sec = ms / 1000;
+        return String.format(java.util.Locale.US, "%d:%02d", sec / 60, sec % 60);
+    }
+
+    private static String fmtDate(long ts) {
+        return ts == 0 ? "—" : new java.text.SimpleDateFormat("yyyy-MM-dd",
+                java.util.Locale.US).format(new java.util.Date(ts));
+    }
+
+    /**
+     * Designed stats sheet: brand, progression/streak rows, charts
+     * (grade mastery, time-vs-par, daily calendar), mastery/size
+     * rows, and readable recent-board history with clear result
+     * labels (✓ Solved / ↻ Restarted / 🏳 Abandoned).
+     */
+    private void showStats() {
+        Stats.Bucket o = stats.overall;
+        java.util.List<Stats.Record> log =
+                Stats.parseLog(prefs.getString("statsLog", ""));
+        LinearLayout col = sheetColumn();
+        col.addView(brandHeader("Captain's logbook"));
+
+        col.addView(sectionLabel("⚓ PROGRESSION"));
+        col.addView(resultRow("Endless level", String.valueOf(level)));
+        col.addView(resultRow("Solved total", stats.totalSolved()
+                + (stats.legacySolved > 0
+                        ? "  (incl. " + stats.legacySolved + " pre-stats)" : "")));
+        col.addView(resultRow("Attempts recorded", String.valueOf(o.attempts)));
+        col.addView(resultRow("Clean solves", String.valueOf(o.clean)));
+        col.addView(resultRow("Abandoned boards", String.valueOf(o.abandoned)));
+        col.addView(resultRow("Restarted attempts", String.valueOf(o.restarted)));
+
+        col.addView(sectionLabel("🔥 STREAKS"));
+        col.addView(resultRow("Solve streak (endless)",
+                stats.currentStreak + "  ·  best " + stats.bestStreak));
+        col.addView(resultRow("Daily streak",
+                effectiveDailyStreak() + "  ·  best "
+                + prefs.getInt("dailyBestStreak", 0)));
+        col.addView(resultRow("Last daily solved",
+                prefs.getInt("lastDailyDone", 0) == 0 ? "—"
+                        : String.valueOf(prefs.getInt("lastDailyDone", 0))));
+        col.addView(resultRow("Hearts lost · hints · drafts",
+                o.heartsLost + " · " + o.hints + " · " + o.drafts));
+
+        col.addView(sectionLabel("🏅 MILESTONES"));
+        col.addView(resultRow("First clean solve", fmtDate(stats.firstCleanSolve)));
+        col.addView(resultRow("First Master clear", fmtDate(stats.firstMasterClear)));
+        col.addView(resultRow("First clean Master", fmtDate(stats.firstCleanMaster)));
+
+        StatsChartView chart = new StatsChartView(this, stats, log);
+        chart.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(600)));
+        col.addView(chart);
+
+        col.addView(sectionLabel("🎓 MASTERY BY GRADE"));
+        for (int g = 1; g <= 5; g++) {
+            Stats.Bucket b = stats.byGrade[g];
+            col.addView(resultRow(Puzzle.gradeName(g) + "  ·  "
+                    + b.solved + " solved",
+                    (b.solved == 0 ? "—" : Math.round(b.cleanRate() * 100) + "% clean")
+                    + "  ·  " + (b.attempts == 0 ? "—"
+                            : Math.round(b.solveRate() * 100) + "% solve")
+                    + "  ·  " + (b.timeParCount == 0 ? "—"
+                            : String.format(java.util.Locale.US, "%.2f× par",
+                                    b.avgTimeVsPar()))));
+        }
+        col.addView(sectionLabel("📐 BY BOARD SIZE"));
+        for (int n = 5; n <= 9; n++) {
+            Stats.Bucket b = stats.bySize[n - 5];
+            col.addView(resultRow(n + "×" + n + "  ·  " + b.solved + " solved",
+                    (b.attempts == 0 ? "—"
+                            : Math.round(b.solveRate() * 100) + "% solve")
+                    + "  ·  " + (b.solved == 0 ? "—" : fmtTime(b.avgSolveMs()))
+                    + "  ·  " + (b.timeParCount == 0 ? "—"
+                            : String.format(java.util.Locale.US, "%.2f× par",
+                                    b.avgTimeVsPar()))));
+        }
+        String rec = stats.recommendation();
+        if (rec != null) {
+            col.addView(sectionLabel("🧭 MATE'S ADVICE"));
+            col.addView(sheetText(rec));
+        }
+
+        col.addView(sectionLabel("🕘 RECENT BOARDS"));
+        if (log.isEmpty())
+            col.addView(sheetText("No boards recorded yet — go solve one, Captain."));
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat(
+                "yyyy-MM-dd HH:mm", java.util.Locale.US);
+        for (int i = log.size() - 1, shown = 0; i >= 0 && shown < 30; i--, shown++) {
+            Stats.Record r = log.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(20), dp(8), dp(20), dp(8));
+            if (shown % 2 == 0) {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(10));
+                bg.setColor(MANTLE);
+                row.setBackground(bg);
+            }
+            TextView title = new TextView(this);
+            title.setText(Stats.resultLabel(r.result)
+                    + (r.clean ? " ✨" : "")
+                    + "  ·  " + ("daily".equals(r.mode)
+                            ? "📅 Daily " + r.level : "Endless L" + r.level)
+                    + "  ·  " + Puzzle.gradeName(r.grade)
+                    + " " + r.size + "×" + r.size);
+            title.setTextSize(15);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setTextColor(r.result == Stats.RESULT_ABANDONED
+                    ? 0xFFEF9F76 : INK);
+            row.addView(title);
+            TextView detail = new TextView(this);
+            detail.setText(df.format(new java.util.Date(r.timestamp))
+                    + "  ·  ⏱ " + fmtTime(r.timeMs)
+                    + " (par " + fmtTime(r.parMs) + ")"
+                    + "  ·  ❤️−" + r.heartsLost
+                    + "  ·  💡 " + r.hintsSpent
+                    + "  ·  drafts " + r.draftsUsed);
+            detail.setTextSize(13);
+            detail.setTextColor(SUBTEXT);
+            row.addView(detail);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.setMargins(dp(12), dp(3), dp(12), dp(3));
+            col.addView(row, rowLp);
+        }
+        showPausedDialog(new AlertDialog.Builder(this)
+                .setView(sheetScroll(col))
+                .setPositiveButton("Close", null));
+    }
+
+    /**
+     * Wordle-style shareable result (Android's offline answer to the
+     * web leaderboard — share sheet/clipboard only, no network).
+     * Fields match the in-app leaderboard: date, grade, time, hearts,
+     * hints, clean. E.g.:
+     * ⚓ Matedoku Daily Dec 11 · Expert · 4:32 · ❤️❤️🖤 · Hints 0 · Clean ✨
+     */
+    private String shareText(boolean clean) {
+        StringBuilder heartsStr = new StringBuilder();
+        if (zen) heartsStr.append("🧘");
+        else for (int i = 0; i < 3; i++)
+            heartsStr.append(i < 3 - attempt.heartsLost ? "❤️" : "🖤");
+        String head;
+        if (dailyMode) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(dailyDateInt / 10000, dailyDateInt / 100 % 100 - 1,
+                    dailyDateInt % 100);
+            head = "⚓ Matedoku Daily " + new java.text.SimpleDateFormat(
+                    "MMM d", java.util.Locale.US).format(cal.getTime());
+        } else {
+            head = "⚓ Matedoku Level " + level + " · "
+                    + puzzle.n + "×" + puzzle.n;
+        }
+        return head + " · " + Puzzle.gradeName(puzzle.grade())
+                + " · " + fmtTime(timer.elapsedMs)
+                + " · " + heartsStr
+                + " · Hints " + attempt.hints
+                + (clean ? " · Clean ✨" : "");
+    }
+
+    private void shareResult(String text) {
+        ClipboardManager clipboard = (ClipboardManager)
+                getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null)
+            clipboard.setPrimaryClip(ClipData.newPlainText("Matedoku result", text));
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        try {
+            startActivity(Intent.createChooser(send, "Share your Matedoku result"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Copied: " + text, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void lose() {
+        boardDone = true;
+        persistGameState();
+        showPausedDialog(new AlertDialog.Builder(this)
+                .setTitle("Out of hearts")
+                .setMessage("No penalty — just try the same board again, "
+                        + "or switch on Zen mode for unlimited mistakes "
+                        + "and free hints.")
+                .setCancelable(false)
+                .setPositiveButton("Try again", (d, w) -> restart())
+                .setNeutralButton("Zen mode", (d, w) -> {
+                    zen = true; save(); restart();
+                }));
+    }
+
+
+    // ---- drawn chrome: icons, hearts, bubbles, logo ------------------------
+    // No emoji in the chrome: every control is a small vector-style
+    // drawing in the Frappé palette, with a content description.
+
+    /** Logo: centred 3x3 colour blocks, Mate on the centre block.
+     *  Matches the launcher icon (tools/IconGen.java); the old 5x5
+     *  mark cropped badly under Pixel adaptive-icon masks. */
+    static final int[][] LOGO_REGIONS = {
+            {0, 0, 5},
+            {3, 7, 5},
+            {3, 2, 2},
+    };
+
+    private Bitmap loadMatePiece() {
+        try {
+            int id = getResources().getIdentifier(
+                    "mate_piece", "drawable", getPackageName());
+            if (id != 0)
+                return BitmapFactory.decodeResource(getResources(), id);
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    /** Block-grid logo mark: 3x3 coloured blocks, Mate centre. */
+    class LogoView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Bitmap mate = loadMatePiece();
+        LogoView(android.content.Context ctx) { super(ctx); }
+        @Override protected void onDraw(Canvas canvas) {
+            float size = Math.min(getWidth(), getHeight());
+            float ox = (getWidth() - size) / 2f, oy = (getHeight() - size) / 2f;
+            drawLogo(canvas, paint, mate, ox, oy, size);
+        }
+    }
+
+    static void drawLogo(Canvas canvas, Paint paint, Bitmap mate,
+                         float ox, float oy, float size) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(CRUST);
+        RectF bounds = new RectF(ox, oy, ox + size, oy + size);
+        canvas.drawRoundRect(bounds, size * 0.16f, size * 0.16f, paint);
+        // 3x3 grid centred with generous padding, as on the launcher
+        float grid = size * 0.72f;
+        float gx = ox + (size - grid) / 2f, gy = oy + (size - grid) / 2f;
+        float cell = grid / 3f;
+        float gap = Math.max(1f, grid * 0.018f);
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(REGION_COLORS[LOGO_REGIONS[r][c]]);
+                float x = gx + c * cell + gap, y = gy + r * cell + gap;
+                canvas.drawRoundRect(new RectF(x, y, x + cell - 2 * gap,
+                        y + cell - 2 * gap), cell * 0.16f, cell * 0.16f,
+                        paint);
+            }
+        // subtle X marks, like a game in progress
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(Math.max(1.5f, grid * 0.016f));
+        paint.setColor(0xB3232634);
+        int[][] xs = {{0, 2}, {2, 0}};
+        for (int[] rc : xs) {
+            float cx = gx + (rc[1] + 0.5f) * cell;
+            float cy = gy + (rc[0] + 0.5f) * cell;
+            float m = cell * 0.17f;
+            canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+            canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+        }
+        // Mate on the centre block, large enough to read small
+        if (mate != null) {
+            float inset = cell * 0.07f;
+            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG
+                    | Paint.FILTER_BITMAP_FLAG);
+            canvas.drawBitmap(mate, null, new RectF(
+                    gx + cell + inset, gy + cell + inset,
+                    gx + 2 * cell - inset, gy + 2 * cell - inset), bp);
+        }
+    }
+
+    /** Three hearts, nothing else. Zen shows an infinity mark. */
+    class HeartsView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int hearts = 3;
+        boolean zen;
+        float scale = 1f;
+        private float sdp(float v) { return dp(v * scale); }
+        HeartsView(android.content.Context ctx) { super(ctx); }
+        @Override protected void onDraw(Canvas canvas) {
+            float cy = getHeight() / 2f;
+            if (zen) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(SUBTEXT);
+                paint.setTextSize(sdp(18));
+                paint.setTextAlign(Paint.Align.RIGHT);
+                canvas.drawText("∞", getWidth(), cy + sdp(6), paint);
+                return;
+            }
+            int filled = UiSpec.filledHearts(hearts);
+            // Right-aligned: last heart flush with board right edge.
+            float slot = sdp(22);
+            float x0 = getWidth() - slot * 3;
+            for (int i = 0; i < 3; i++) {
+                float cx = x0 + slot * (i + 0.5f);
+                Path heart = heartPath(cx, cy, sdp(8));
+                if (i < filled) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0xFFE78284); // Frappé red
+                    canvas.drawPath(heart, paint);
+                } else {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(sdp(1.6f));
+                    paint.setColor(SURFACE0);
+                    canvas.drawPath(heart, paint);
+                }
+            }
+        }
+        private Path heartPath(float cx, float cy, float r) {
+            Path p = new Path();
+            p.moveTo(cx, cy + r * 0.95f);
+            p.cubicTo(cx - r * 1.5f, cy - r * 0.1f, cx - r * 0.85f,
+                    cy - r * 1.15f, cx, cy - r * 0.35f);
+            p.cubicTo(cx + r * 0.85f, cy - r * 1.15f, cx + r * 1.5f,
+                    cy - r * 0.1f, cx, cy + r * 0.95f);
+            p.close();
+            return p;
+        }
+    }
+
+    /** Placed-Mate progress bubbles: filled = placed, hollow = to go. */
+    class BubblesView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int total = 7, filled = 0;
+        float scale = 1f;
+        private float sdp(float v) { return dp(v * scale); }
+        BubblesView(android.content.Context ctx) { super(ctx); }
+        @Override protected void onDraw(Canvas canvas) {
+            if (total <= 0) return;
+            // Left-aligned: first bubble flush with board left edge.
+            float slot = Math.min((float) getWidth() / total, sdp(15));
+            float r = Math.min(sdp(4.5f), slot * 0.36f);
+            float cy = getHeight() / 2f;
+            int done = UiSpec.filledBubbles(filled, total);
+            for (int i = 0; i < total; i++) {
+                float cx = r + 1 + slot * i;
+                if (i < done) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0xFFCA9EE6); // mauve
+                    canvas.drawCircle(cx, cy, r, paint);
+                } else {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(sdp(1.4f));
+                    paint.setColor(SURFACE0);
+                    canvas.drawCircle(cx, cy, r, paint);
+                }
+            }
+        }
+    }
+
+    /**
+     * Drawn icon button, one consistent Lucide-style outline set
+     * (24-unit grid, same stroke weight and ink colour family;
+     * only game-pill blocks, hint badge and hearts carry colour).
+     * Trophy is ink, never gold. Bulb has round glass, filament
+     * and screw base so it reads at small size.
+     */
+    class IconView extends View {
+        static final int GAME = 0, HELP = 1, STATS = 2, SETTINGS = 3,
+                UNDO = 4, HINT = 5, DRAFT = 6, CLEAR = 7, FLAME = 8;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int type;
+        private final String label;
+        float scale = 1f;
+        private float sdp(float v) { return dp(v * scale); }
+        boolean active;    // draft on: highlighted pill behind icon
+        boolean dimmed;    // undo with empty stack
+        String badge;      // hint: hearts remaining
+        String modeText;   // game pill: Daily / Endless
+        IconView(android.content.Context ctx, int type, String label) {
+            super(ctx);
+            this.type = type;
+            this.label = label;
+        }
+        // Lucide 24-grid -> view coords around (cx, cy).
+        private float gx(float cx, float v) { return cx + (v - 12) * sdp(1.18f); }
+        private float gy(float cy, float v) { return cy + (v - 12) * sdp(1.18f); }
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f;
+            float cy = label == null ? h / 2f : h * 0.40f;
+            int ink = active ? 0xFFBABBF1 : INK;
+            if (dimmed) ink = SURFACE0;
+            if (active) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFF51576D);
+                canvas.drawRoundRect(new RectF(cx - sdp(26), cy - sdp(17),
+                        cx + sdp(26), cy + sdp(17)), sdp(12), sdp(12), paint);
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeWidth(sdp(1.9f));
+            paint.setColor(ink);
+            switch (type) {
+                case GAME: { // pill: blocks + mode text + chevron
+                    canvas.drawRoundRect(new RectF(cx - sdp(46), cy - sdp(15),
+                            cx + sdp(46), cy + sdp(15)), sdp(11), sdp(11), paint);
+                    float cell = sdp(9);
+                    float x0 = cx - sdp(40), y0 = cy - cell;
+                    int[] cols = {0, 5, 3, 7};
+                    paint.setStyle(Paint.Style.FILL);
+                    for (int i = 0; i < 4; i++) {
+                        paint.setColor(dimmed ? SURFACE0
+                                : REGION_COLORS[cols[i]]);
+                        float x = x0 + (i % 2) * cell;
+                        float y = y0 + (i / 2) * cell;
+                        canvas.drawRoundRect(new RectF(x + sdp(0.8f),
+                                y + sdp(0.8f), x + cell - sdp(0.8f),
+                                y + cell - sdp(0.8f)), sdp(2), sdp(2), paint);
+                    }
+                    paint.setColor(ink);
+                    paint.setTextSize(sdp(13));
+                    paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    paint.setTextAlign(Paint.Align.LEFT);
+                    canvas.drawText(modeText != null ? modeText : "Daily",
+                            cx - sdp(16), cy + sdp(4.5f), paint);
+                    paint.setTypeface(Typeface.DEFAULT);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(sdp(2.2f));
+                    Path chev = new Path();
+                    chev.moveTo(cx + sdp(34), cy - sdp(5));
+                    chev.lineTo(cx + sdp(39), cy);
+                    chev.lineTo(cx + sdp(34), cy + sdp(5));
+                    canvas.drawPath(chev, paint);
+                    break;
+                }
+                case HELP: { // circle-help
+                    canvas.drawCircle(cx, cy, sdp(13.5f), paint);
+                    Path q = new Path();
+                    q.moveTo(gx(cx, 9.1f), gy(cy, 9));
+                    q.arcTo(new RectF(gx(cx, 9), gy(cy, 5.8f),
+                            gx(cx, 15), gy(cy, 11.8f)), 180, 190, false);
+                    q.cubicTo(gx(cx, 14), gy(cy, 12.6f), gx(cx, 12),
+                            gy(cy, 13), gx(cx, 12), gy(cy, 15));
+                    canvas.drawPath(q, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(gx(cx, 12), gy(cy, 17.2f),
+                            sdp(1.5f), paint);
+                    break;
+                }
+                case STATS: { // trophy, outline, ink (never gold)
+                    Path cup = new Path();
+                    cup.moveTo(gx(cx, 6), gy(cy, 3));
+                    cup.lineTo(gx(cx, 18), gy(cy, 3));
+                    cup.lineTo(gx(cx, 18), gy(cy, 9));
+                    cup.arcTo(new RectF(gx(cx, 6), gy(cy, 3),
+                            gx(cx, 18), gy(cy, 15)), 0, 180, false);
+                    cup.close();
+                    canvas.drawPath(cup, paint);
+                    // handles
+                    Path lh = new Path();
+                    lh.moveTo(gx(cx, 6), gy(cy, 5));
+                    lh.lineTo(gx(cx, 4.5f), gy(cy, 5));
+                    lh.arcTo(new RectF(gx(cx, 2), gy(cy, 5),
+                            gx(cx, 7), gy(cy, 10)), -90, -180, false);
+                    lh.lineTo(gx(cx, 6.4f), gy(cy, 10));
+                    canvas.drawPath(lh, paint);
+                    Path rh = new Path();
+                    rh.moveTo(gx(cx, 18), gy(cy, 5));
+                    rh.lineTo(gx(cx, 19.5f), gy(cy, 5));
+                    rh.arcTo(new RectF(gx(cx, 17), gy(cy, 5),
+                            gx(cx, 22), gy(cy, 10)), -90, 180, false);
+                    rh.lineTo(gx(cx, 17.6f), gy(cy, 10));
+                    canvas.drawPath(rh, paint);
+                    // stem flaring to base + base line
+                    Path stem = new Path();
+                    stem.moveTo(gx(cx, 10.2f), gy(cy, 14.4f));
+                    stem.lineTo(gx(cx, 10.2f), gy(cy, 17));
+                    stem.cubicTo(gx(cx, 10.2f), gy(cy, 18.4f),
+                            gx(cx, 8.2f), gy(cy, 19.4f),
+                            gx(cx, 8), gy(cy, 21));
+                    stem.moveTo(gx(cx, 13.8f), gy(cy, 14.4f));
+                    stem.lineTo(gx(cx, 13.8f), gy(cy, 17));
+                    stem.cubicTo(gx(cx, 13.8f), gy(cy, 18.4f),
+                            gx(cx, 15.8f), gy(cy, 19.4f),
+                            gx(cx, 16), gy(cy, 21));
+                    canvas.drawPath(stem, paint);
+                    canvas.drawLine(gx(cx, 5), gy(cy, 21),
+                            gx(cx, 19), gy(cy, 21), paint);
+                    break;
+                }
+                case SETTINGS: { // cog outline + centre circle
+                    Path gear = new Path();
+                    int teeth = 8;
+                    float rOut = sdp(13.5f), rIn = sdp(10.2f);
+                    for (int i = 0; i < teeth; i++) {
+                        double a = i * 2 * Math.PI / teeth - Math.PI / 2;
+                        double step = 2 * Math.PI / teeth;
+                        double[] angs = {a, a + step * 0.22,
+                                a + step * 0.48, a + step * 0.70};
+                        float[] rads = {rIn, rOut, rOut, rIn};
+                        for (int k = 0; k < 4; k++) {
+                            float x = cx + (float) Math.cos(angs[k]) * rads[k];
+                            float y = cy + (float) Math.sin(angs[k]) * rads[k];
+                            if (i == 0 && k == 0) gear.moveTo(x, y);
+                            else gear.lineTo(x, y);
+                        }
+                    }
+                    gear.close();
+                    canvas.drawPath(gear, paint);
+                    canvas.drawCircle(cx, cy, sdp(4.6f), paint);
+                    break;
+                }
+                case UNDO: { // undo-2 bent arrow
+                    Path head = new Path();
+                    head.moveTo(gx(cx, 9), gy(cy, 14));
+                    head.lineTo(gx(cx, 4), gy(cy, 9));
+                    head.lineTo(gx(cx, 9), gy(cy, 4));
+                    canvas.drawPath(head, paint);
+                    Path shaft = new Path();
+                    shaft.moveTo(gx(cx, 4), gy(cy, 9));
+                    shaft.lineTo(gx(cx, 14.5f), gy(cy, 9));
+                    shaft.arcTo(new RectF(gx(cx, 9), gy(cy, 9),
+                            gx(cx, 20), gy(cy, 20)), -90, 180, false);
+                    shaft.lineTo(gx(cx, 14.5f), gy(cy, 20));
+                    canvas.drawPath(shaft, paint);
+                    break;
+                }
+                case HINT: { // light bulb: glass, filament, base
+                    Path glass = new Path();
+                    glass.moveTo(gx(cx, 9), gy(cy, 17.5f));
+                    glass.cubicTo(gx(cx, 9.2f), gy(cy, 16),
+                            gx(cx, 8), gy(cy, 15.2f),
+                            gx(cx, 7.4f), gy(cy, 14));
+                    glass.cubicTo(gx(cx, 6.4f), gy(cy, 12.6f),
+                            gx(cx, 6), gy(cy, 10.6f),
+                            gx(cx, 6), gy(cy, 9));
+                    glass.arcTo(new RectF(gx(cx, 6), gy(cy, 3),
+                            gx(cx, 18), gy(cy, 15)), 180, 180, false);
+                    glass.cubicTo(gx(cx, 18), gy(cy, 10.6f),
+                            gx(cx, 17.6f), gy(cy, 12.6f),
+                            gx(cx, 16.6f), gy(cy, 14));
+                    glass.cubicTo(gx(cx, 16), gy(cy, 15.2f),
+                            gx(cx, 14.8f), gy(cy, 16),
+                            gx(cx, 15), gy(cy, 17.5f));
+                    canvas.drawPath(glass, paint);
+                    // filament: posts + W, visible inside glass
+                    paint.setStrokeWidth(sdp(1.6f));
+                    Path fil = new Path();
+                    fil.moveTo(gx(cx, 10), gy(cy, 17.5f));
+                    fil.lineTo(gx(cx, 10), gy(cy, 13));
+                    fil.lineTo(gx(cx, 11), gy(cy, 11));
+                    fil.lineTo(gx(cx, 12), gy(cy, 13));
+                    fil.lineTo(gx(cx, 13), gy(cy, 11));
+                    fil.lineTo(gx(cx, 14), gy(cy, 13));
+                    fil.lineTo(gx(cx, 14), gy(cy, 17.5f));
+                    canvas.drawPath(fil, paint);
+                    // screw base: two ridges + contact
+                    paint.setStrokeWidth(sdp(1.9f));
+                    canvas.drawLine(gx(cx, 9.5f), gy(cy, 19.5f),
+                            gx(cx, 14.5f), gy(cy, 19.5f), paint);
+                    canvas.drawLine(gx(cx, 10.2f), gy(cy, 21.8f),
+                            gx(cx, 13.8f), gy(cy, 21.8f), paint);
+                    break;
+                }
+                case DRAFT: { // pencil
+                    Path pencil = new Path();
+                    pencil.moveTo(gx(cx, 16.5f), gy(cy, 3.5f));
+                    pencil.lineTo(gx(cx, 20.5f), gy(cy, 7.5f));
+                    pencil.lineTo(gx(cx, 8), gy(cy, 20));
+                    pencil.lineTo(gx(cx, 3.5f), gy(cy, 21));
+                    pencil.lineTo(gx(cx, 4.5f), gy(cy, 16.5f));
+                    pencil.close();
+                    canvas.drawPath(pencil, paint);
+                    canvas.drawLine(gx(cx, 14.5f), gy(cy, 5.5f),
+                            gx(cx, 18.5f), gy(cy, 9.5f), paint);
+                    canvas.drawLine(gx(cx, 4.5f), gy(cy, 16.5f),
+                            gx(cx, 8), gy(cy, 20), paint);
+                    break;
+                }
+                case FLAME: { // Lucide flame outline, ink like other icons
+                    Path flame = new Path();
+                    flame.moveTo(gx(cx, 8.5f), gy(cy, 14.5f));
+                    flame.arcTo(new RectF(gx(cx, 6), gy(cy, 9.5f),
+                            gx(cx, 11), gy(cy, 14.5f)), 90, -90, false);
+                    flame.cubicTo(gx(cx, 11), gy(cy, 10.62f),
+                            gx(cx, 10.5f), gy(cy, 10),
+                            gx(cx, 10), gy(cy, 9));
+                    flame.cubicTo(gx(cx, 8.93f), gy(cy, 6.86f),
+                            gx(cx, 9.78f), gy(cy, 4.95f),
+                            gx(cx, 12), gy(cy, 3));
+                    flame.cubicTo(gx(cx, 12.5f), gy(cy, 5.5f),
+                            gx(cx, 14), gy(cy, 7.9f),
+                            gx(cx, 16), gy(cy, 9.5f));
+                    flame.cubicTo(gx(cx, 18), gy(cy, 11.1f),
+                            gx(cx, 19), gy(cy, 13),
+                            gx(cx, 19), gy(cy, 15));
+                    flame.arcTo(new RectF(gx(cx, 5), gy(cy, 8),
+                            gx(cx, 19), gy(cy, 22)), 0, 180, false);
+                    flame.cubicTo(gx(cx, 5), gy(cy, 13.85f),
+                            gx(cx, 5.43f), gy(cy, 12.71f),
+                            gx(cx, 6), gy(cy, 12));
+                    flame.arcTo(new RectF(gx(cx, 3.5f), gy(cy, 12),
+                            gx(cx, 8.5f), gy(cy, 17)), -90, 90, false);
+                    flame.close();
+                    canvas.drawPath(flame, paint);
+                    break;
+                }
+                case CLEAR: { // dashed circle + x
+                    paint.setPathEffect(new DashPathEffect(
+                            new float[]{sdp(4), sdp(3)}, 0));
+                    canvas.drawCircle(cx, cy, sdp(11.5f), paint);
+                    paint.setPathEffect(null);
+                    float m = sdp(4.5f);
+                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+                    break;
+                }
+            }
+            if (badge != null) {
+                float bx = cx + sdp(14), by = cy - sdp(13);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xFFE78284);
+                canvas.drawCircle(bx, by, sdp(8), paint);
+                paint.setColor(CRUST);
+                paint.setTextSize(sdp(11));
+                paint.setTypeface(Typeface.DEFAULT_BOLD);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(badge, bx, by + sdp(4), paint);
+                paint.setTypeface(Typeface.DEFAULT);
+            }
+            if (label != null) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(active ? 0xFFBABBF1 : SUBTEXT);
+                if (dimmed) paint.setColor(SURFACE0);
+                paint.setTextSize(sdp(11));
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(label, cx, h - sdp(7), paint);
+            }
+        }
+    }
+
+    /**
+     * Pretty stats visuals (parity with in-app): grade mastery bars,
+     * time-vs-par chart, daily streak calendar. Custom canvas,
+     * Catppuccin Frappé.
+     */
+    class StatsChartView extends View {
+        private final Stats.Aggregates agg;
+        private final java.util.List<Stats.Record> log;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        StatsChartView(android.content.Context ctx, Stats.Aggregates agg,
+                       java.util.List<Stats.Record> log) {
+            super(ctx);
+            this.agg = agg;
+            this.log = log;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float pad = dp(16), labelW = dp(64);
+            float barX = pad + labelW, barW = w - barX - pad - dp(52);
+            float y = dp(24);
+            paint.setTextAlign(Paint.Align.LEFT);
+
+            // --- grade mastery bars: fill = clean rate, tick = solve rate
+            sectionTitle(canvas, "🎓 Grade mastery (bar = clean %, tick = solve %)", pad, y);
+            y += dp(14);
+            for (int g = 1; g <= 5; g++) {
+                Stats.Bucket b = agg.byGrade[g];
+                y += dp(26);
+                paint.setColor(INK); paint.setTextSize(dp(13));
+                canvas.drawText(Puzzle.gradeName(g), pad, y, paint);
+                bar(canvas, barX, y - dp(11), barW, dp(14),
+                        (float) b.cleanRate(), REGION_COLORS[g + 3]);
+                float tickX = barX + barW * (float) b.solveRate();
+                paint.setColor(YELLOW);
+                canvas.drawRect(tickX - dp(1), y - dp(14), tickX + dp(1), y + dp(6), paint);
+                paint.setColor(SUBTEXT); paint.setTextSize(dp(12));
+                canvas.drawText(b.clean + "/" + b.solved, barX + barW + dp(8), y, paint);
+            }
+
+            // --- time vs par by grade (1.00x = par line)
+            y += dp(36);
+            sectionTitle(canvas, "⏱ Time vs par by grade (left of line = under par)", pad, y);
+            y += dp(14);
+            for (int g = 1; g <= 5; g++) {
+                Stats.Bucket b = agg.byGrade[g];
+                y += dp(26);
+                paint.setColor(INK); paint.setTextSize(dp(13));
+                canvas.drawText(Puzzle.gradeName(g), pad, y, paint);
+                double ratio = b.avgTimeVsPar();
+                float frac = (float) Math.min(ratio, 2.0) / 2f;
+                bar(canvas, barX, y - dp(11), barW, dp(14), frac,
+                        ratio <= 1.0 ? 0xFFA6D189 : 0xFFEF9F76);
+                float parX = barX + barW / 2f;
+                paint.setColor(INK);
+                canvas.drawRect(parX - dp(1), y - dp(14), parX + dp(1), y + dp(6), paint);
+                paint.setColor(SUBTEXT); paint.setTextSize(dp(12));
+                canvas.drawText(b.timeParCount == 0 ? "—"
+                        : String.format(java.util.Locale.US, "%.2f×", ratio),
+                        barX + barW + dp(8), y, paint);
+            }
+
+            // --- daily streak calendar: last 35 days, 7 per row
+            y += dp(36);
+            sectionTitle(canvas, "📅 Daily calendar (last 35 days)", pad, y);
+            y += dp(16);
+            java.util.Set<Integer> dailySolved = new java.util.HashSet<>();
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            for (Stats.Record r : log) {
+                if (!"daily".equals(r.mode) || r.result != Stats.RESULT_SOLVED) continue;
+                cal.setTimeInMillis(r.timestamp);
+                dailySolved.add(dateInt(cal));
+            }
+            float cell = Math.min(dp(34), (w - 2 * pad) / 7f);
+            cal = java.util.Calendar.getInstance();
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -34);
+            for (int i = 0; i < 35; i++) {
+                int dateInt = dateInt(cal);
+                float cx = pad + (i % 7) * cell, cy = y + (i / 7) * cell;
+                boolean done = dailySolved.contains(dateInt);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(done ? 0xFFA6D189 : SURFACE0);
+                canvas.drawRoundRect(new RectF(cx + dp(2), cy + dp(2),
+                        cx + cell - dp(2), cy + cell - dp(2)), dp(6), dp(6), paint);
+                if (i == 34) { // today ring
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(2));
+                    paint.setColor(YELLOW);
+                    canvas.drawRoundRect(new RectF(cx + dp(2), cy + dp(2),
+                            cx + cell - dp(2), cy + cell - dp(2)), dp(6), dp(6), paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(done ? CRUST : SUBTEXT);
+                paint.setTextSize(dp(12));
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(String.valueOf(cal.get(java.util.Calendar.DAY_OF_MONTH)),
+                        cx + cell / 2f, cy + cell / 2f + dp(4), paint);
+                paint.setTextAlign(Paint.Align.LEFT);
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            }
+        }
+
+        private void sectionTitle(Canvas canvas, String text, float x, float y) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(INK);
+            paint.setTextSize(dp(15));
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            canvas.drawText(text, x, y, paint);
+            paint.setTypeface(Typeface.DEFAULT);
+        }
+
+        private void bar(Canvas canvas, float x, float y, float w, float h,
+                         float frac, int color) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(SURFACE0);
+            canvas.drawRoundRect(new RectF(x, y, x + w, y + h), dp(4), dp(4), paint);
+            if (frac > 0) {
+                paint.setColor(color);
+                canvas.drawRoundRect(new RectF(x, y, x + w * Math.min(frac, 1f), y + h),
+                        dp(4), dp(4), paint);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- board
+    class BoardView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float cell, ox, oy;
+        private long downTime, lastTapTime;
+        private int downR = -1, downC = -1, lastTapR = -1, lastTapC = -1;
+        private boolean longPressed, dragged;
+        private int dragMode = DragStroke.NONE;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private Runnable longPressTask;
+        private final Bitmap matePiece;
+        private final RectF pieceRect = new RectF();
+        private final Paint piecePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+        BoardView(android.content.Context ctx) {
+            super(ctx);
+            matePiece = loadMatePiece(); // null -> ⚓ fallback in onDraw
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int w = MeasureSpec.getSize(widthSpec);
+            int h = MeasureSpec.getSize(heightSpec);
+            int side = h > 0 ? Math.min(w, h) : w;
+            setMeasuredDimension(w, side); // square, as large as fits
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (puzzle == null) {
+                paint.setColor(INK);
+                paint.setTextSize(dp(18));
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("Generating…", getWidth() / 2f, getHeight() / 2f, paint);
+                return;
+            }
+            int n = puzzle.n;
+            float size = Math.min(getWidth(), getHeight());
+            cell = size / n;
+            ox = (getWidth() - size) / 2f;
+            oy = (getHeight() - size) / 2f;
+
+            // region fills
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(REGION_COLORS[puzzle.region[r][c] % REGION_COLORS.length]);
+                    canvas.drawRect(ox + c * cell, oy + r * cell,
+                            ox + (c + 1) * cell, oy + (r + 1) * cell, paint);
+                }
+
+            // hint glow
+            if (hintR >= 0) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0x66E5C890); // yellow glow
+                canvas.drawRect(ox + hintC * cell, oy + hintR * cell,
+                        ox + (hintC + 1) * cell, oy + (hintR + 1) * cell, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(3));
+                paint.setColor(YELLOW);
+                canvas.drawRect(ox + hintC * cell + 2, oy + hintR * cell + 2,
+                        ox + (hintC + 1) * cell - 2, oy + (hintR + 1) * cell - 2, paint);
+            }
+
+            // derived auto-X from placed Mates (row/col/region/touching);
+            // recomputed every draw, never stored in state
+            boolean[][] autoX = Eliminations.autoX(puzzle.region, state);
+
+            // draft preview eliminations: faint dim + small lavender draft-X
+            // on empty cells a ghost Mate would eliminate (row/col/region/
+            // touching). Distinct from real X marks; vanishes with drafts.
+            boolean[][] draftPreview =
+                    Eliminations.draftPreview(puzzle.region, state);
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++) {
+                    if (!draftPreview[r][c]) continue;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(0x2E232634);
+                    canvas.drawRect(ox + c * cell, oy + r * cell,
+                            ox + (c + 1) * cell, oy + (r + 1) * cell, paint);
+                    float cx = ox + (c + 0.5f) * cell, cy = oy + (r + 0.5f) * cell;
+                    float m = cell * 0.13f;
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeWidth(dp(1.6f));
+                    paint.setColor(0xCCBABBF1); // Frappé lavender, translucent
+                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+                }
+
+            // marks
+            paint.setTextAlign(Paint.Align.CENTER);
+            for (int r = 0; r < n; r++)
+                for (int c = 0; c < n; c++) {
+                    float cx = ox + (c + 0.5f) * cell, cy = oy + (r + 0.5f) * cell;
+                    int s = state[r][c];
+                    if (s == Eliminations.MATE) {
+                        if (matePiece != null) {
+                            float inset = cell * 0.04f;
+                            pieceRect.set(ox + c * cell + inset, oy + r * cell + inset,
+                                    ox + (c + 1) * cell - inset, oy + (r + 1) * cell - inset);
+                            canvas.drawBitmap(matePiece, null, pieceRect, piecePaint);
+                        } else {
+                            paint.setStyle(Paint.Style.FILL);
+                            paint.setColor(CRUST);
+                            paint.setTextSize(cell * 0.72f);
+                            canvas.drawText("⚓", cx, cy + cell * 0.26f, paint);
+                        }
+                    } else if (s == Eliminations.DRAFT) {
+                        // draft ghost: translucent avatar + dashed lavender ring
+                        if (matePiece != null) {
+                            float inset = cell * 0.08f;
+                            pieceRect.set(ox + c * cell + inset, oy + r * cell + inset,
+                                    ox + (c + 1) * cell - inset, oy + (r + 1) * cell - inset);
+                            piecePaint.setAlpha(115);
+                            canvas.drawBitmap(matePiece, null, pieceRect, piecePaint);
+                            piecePaint.setAlpha(255);
+                        } else {
+                            paint.setStyle(Paint.Style.FILL);
+                            paint.setColor(0x8C232634);
+                            paint.setTextSize(cell * 0.66f);
+                            canvas.drawText("⚓", cx, cy + cell * 0.24f, paint);
+                        }
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(dp(2.2f));
+                        paint.setColor(0xFFBABBF1); // Frappé lavender
+                        paint.setPathEffect(new DashPathEffect(
+                                new float[]{dp(5), dp(4)}, 0));
+                        canvas.drawCircle(cx, cy, cell * 0.44f, paint);
+                        paint.setPathEffect(null);
+                    } else if (s == Eliminations.MANUAL_X || s == Eliminations.WRONG_X || autoX[r][c]) {
+                        // manual X and derived auto-X share the clear
+                        // crust X; wrong guesses stay red. Draft
+                        // preview above remains faint lavender.
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeCap(Paint.Cap.ROUND);
+                        paint.setStrokeWidth(dp(2.5f));
+                        paint.setColor(s == Eliminations.WRONG_X ? WRONG_X : CRUST);
+                        float m = cell * 0.22f;
+                        canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
+                        canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
+                    }
+                }
+
+            // grid: thin subtle lines only — no bold black region bars;
+            // regions read by colour, boundary gets a slightly deeper tint
+            for (int r = 0; r <= n; r++)
+                for (int c = 0; c < n; c++) {
+                    boolean border = r == 0 || r == n
+                            || puzzle.region[r - 1][c] != puzzle.region[r][c];
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(border ? 0x88232634 : 0x33232634);
+                    paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
+                    canvas.drawLine(ox + c * cell, oy + r * cell,
+                            ox + (c + 1) * cell, oy + r * cell, paint);
+                }
+            for (int c = 0; c <= n; c++)
+                for (int r = 0; r < n; r++) {
+                    boolean border = c == 0 || c == n
+                            || puzzle.region[r][c - 1] != puzzle.region[r][c];
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(border ? 0x88232634 : 0x33232634);
+                    paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
+                    canvas.drawLine(ox + c * cell, oy + r * cell,
+                            ox + c * cell, oy + (r + 1) * cell, paint);
+                }
+            if (manualPaused) drawPausedVeil(canvas);
+        }
+
+        private void drawPausedVeil(Canvas canvas) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xD9232634); // crust, mostly opaque: no peeking
+            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            paint.setColor(INK);
+            canvas.drawRect(cx - dp(16), cy - dp(34), cx - dp(5),
+                    cy + dp(2), paint);
+            canvas.drawRect(cx + dp(5), cy - dp(34), cx + dp(16),
+                    cy + dp(2), paint);
+            paint.setTextSize(dp(17));
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("Paused — tap to resume", cx, cy + dp(34), paint);
+        }
+
+        private int[] cellAt(float x, float y) {
+            if (puzzle == null || cell == 0) return null;
+            int c = (int) ((x - ox) / cell), r = (int) ((y - oy) / cell);
+            if (r < 0 || c < 0 || r >= puzzle.n || c >= puzzle.n) return null;
+            return new int[]{r, c};
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (manualPaused) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP)
+                    setManualPaused(false);
+                return true; // tap only resumes; never marks a cell
+            }
+            if (puzzle == null || boardDone) return true;
+            int[] rc = cellAt(e.getX(), e.getY());
+            if (draftMode && draftEnabled) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null)
+                    toggleDraft(rc[0], rc[1]);
+                return true;
+            }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    if (rc == null) return true;
+                    downR = rc[0]; downC = rc[1];
+                    downTime = System.currentTimeMillis();
+                    longPressed = false; dragged = false;
+                    // Stroke mode fixed by the starting cell: manual
+                    // X erases, empty paints, anything else no stroke.
+                    dragMode = DragStroke.modeFor(state[downR][downC],
+                            isAutoX(downR, downC));
+                    final int r = downR, c = downC;
+                    longPressTask = () -> {
+                        longPressed = true;
+                        toggleCat(r, c);
+                    };
+                    handler.postDelayed(longPressTask,
+                            ViewConfiguration.getLongPressTimeout());
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    if (rc == null || longPressed) return true;
+                    if (rc[0] != downR || rc[1] != downC) {
+                        if (!dragged) {
+                            dragged = true;
+                            handler.removeCallbacks(longPressTask);
+                            // One undo snapshot for the whole stroke.
+                            if (dragMode != DragStroke.NONE) {
+                                pushUndo();
+                                dragApply(downR, downC, dragMode);
+                            }
+                        }
+                        dragApply(rc[0], rc[1], dragMode);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    handler.removeCallbacks(longPressTask);
+                    if (dragged && dragMode != DragStroke.NONE)
+                        persistGameState();
+                    if (longPressed || dragged || rc == null) return true;
+                    long now = System.currentTimeMillis();
+                    boolean doubleTap = rc[0] == lastTapR && rc[1] == lastTapC
+                            && now - lastTapTime < 350;
+                    if (doubleTap) {
+                        // first tap already toggled an X; undo that, place cat
+                        undo();
+                        toggleCat(rc[0], rc[1]);
+                        lastTapR = lastTapC = -1;
+                    } else {
+                        toggleX(rc[0], rc[1]);
+                        lastTapR = rc[0]; lastTapC = rc[1]; lastTapTime = now;
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    handler.removeCallbacks(longPressTask);
+                    if (dragged && dragMode != DragStroke.NONE)
+                        persistGameState();
+                    return true;
+            }
+            return true;
+        }
+    }
+}

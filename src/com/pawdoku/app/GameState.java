@@ -1,0 +1,210 @@
+package com.pawdoku.app;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Full game-state snapshot: everything needed to quit and come back
+ * to the exact same board. Pure Java so the JVM harness can test
+ * the serialization round-trip (Captain's repro: endless board +
+ * manual X marks + timer elapsed, restored identical).
+ *
+ * Board identity is by construction, not stored regions: endless
+ * boards regenerate deterministically from (level, diffPref) and
+ * daily boards from dailyDateInt (see Puzzle), so restoring those
+ * keys plus this snapshot reproduces the identical puzzle.
+ *
+ * Persisted: mode, level, diffPref, daily date, size, grade, cell
+ * state (manual X / Mates / red wrong X / drafts), hearts, active
+ * hint target, draft-mode toggle, manual pause, done/solved flags
+ * (daily lock), board restarts, zen/timer-mode/draft settings,
+ * timer elapsed/remaining/overtime/par, attempt counters +
+ * recorded flag, and the full undo stack.
+ * Not persisted (derived or transient, see CODE-REVIEW notes):
+ * catsPlaced (recounted), timer engaged/last-tick (re-based on
+ * resume), dialog depth, generating flag, gesture state, view state.
+ *
+ * Wire format v1, pipe-separated; cell grids are row-major digit
+ * strings ('0'..'4', Eliminations constants). Corrupt input
+ * decodes to null (caller deals a fresh board), never partial.
+ */
+public final class GameState {
+    public boolean dailyMode;
+    public int level, diffPref, dailyDateInt, n, grade;
+    public int[][] state;
+    public int hearts, hintR = -1, hintC = -1;
+    public boolean draftMode, manualPaused, boardDone, boardSolved;
+    public int boardRestarts;
+    public boolean zen, draftEnabled;
+    public int timerMode;
+    public long elapsedMs, remainingMs, parMs;
+    public boolean overtime;
+    public final AttemptTracker attempt = new AttemptTracker();
+    public final List<UndoStack.Entry> undoEntries = new ArrayList<>();
+
+    /** Daily is locked once solved today (stats reset clears it). */
+    public static boolean dailyLocked(int lastDailyDone, int todayInt) {
+        return lastDailyDone == todayInt;
+    }
+
+    /**
+     * Daily flame streak: consecutive days solved. Alive while
+     * yesterday or today is solved (today unsolved still shows the
+     * count); a full missed day resets it to 0.
+     */
+    public static int effectiveDailyStreak(int storedStreak,
+                                           int lastDailyDone,
+                                           int todayInt, int yesterdayInt) {
+        return (lastDailyDone == todayInt || lastDailyDone == yesterdayInt)
+                ? storedStreak : 0;
+    }
+
+    /** Streak after solving today (includes today). */
+    public static int nextDailyStreak(int storedStreak, int lastDailyDone,
+                                      int todayInt, int yesterdayInt) {
+        if (lastDailyDone == todayInt) return Math.max(1, storedStreak);
+        return lastDailyDone == yesterdayInt ? storedStreak + 1 : 1;
+    }
+
+    /**
+     * Manual restart is Endless-only: Daily has no manual restart
+     * at all (solved or not). Internal restarts (heart exhaustion,
+     * last-heart hint, hard timer) keep their existing behaviour.
+     */
+    public static boolean manualRestartAvailable(boolean dailyMode) {
+        return !dailyMode;
+    }
+
+    /** Endless slot matches only its exact level+preference board;
+     *  any Endless change (new/size/difficulty) discards the slot. */
+    public boolean matchesEndless(int lvl, int pref) {
+        return !dailyMode && level == lvl && diffPref == pref;
+    }
+
+    /** Daily slot matches only today's daily board. */
+    public boolean matchesDaily(int todayInt) {
+        return dailyMode && dailyDateInt == todayInt;
+    }
+
+    /** A saved daily from another day is stale: deal today's fresh. */
+    public boolean isStaleDaily(int todayInt) {
+        return dailyMode && dailyDateInt != todayInt;
+    }
+
+    public String encode() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(1)
+          .append('|').append(dailyMode ? 1 : 0)
+          .append('|').append(level)
+          .append('|').append(diffPref)
+          .append('|').append(dailyDateInt)
+          .append('|').append(n)
+          .append('|').append(grade)
+          .append('|').append(hearts)
+          .append('|').append(hintR)
+          .append('|').append(hintC)
+          .append('|').append(draftMode ? 1 : 0)
+          .append('|').append(manualPaused ? 1 : 0)
+          .append('|').append(boardDone ? 1 : 0)
+          .append('|').append(boardSolved ? 1 : 0)
+          .append('|').append(boardRestarts)
+          .append('|').append(zen ? 1 : 0)
+          .append('|').append(timerMode)
+          .append('|').append(draftEnabled ? 1 : 0)
+          .append('|').append(elapsedMs)
+          .append('|').append(remainingMs)
+          .append('|').append(overtime ? 1 : 0)
+          .append('|').append(parMs)
+          .append('|').append(attempt.heartsLost).append(',')
+          .append(attempt.hints).append(',').append(attempt.drafts)
+          .append(',').append(attempt.strikes).append(',')
+          .append(attempt.mistakes).append(',').append(attempt.actions)
+          .append(',').append(attempt.recorded ? 1 : 0)
+          .append('|').append(encodeGrid(state))
+          .append('|').append(undoEntries.size());
+        for (UndoStack.Entry e : undoEntries)
+            sb.append('|').append(e.hearts).append(':')
+              .append(encodeGrid(e.state));
+        return sb.toString();
+    }
+
+    public static GameState decode(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            String[] f = s.split("\\|", -1);
+            if (f.length < 25 || !"1".equals(f[0])) return null;
+            GameState g = new GameState();
+            g.dailyMode = parseBool(f[1]);
+            g.level = Integer.parseInt(f[2]);
+            g.diffPref = Integer.parseInt(f[3]);
+            g.dailyDateInt = Integer.parseInt(f[4]);
+            g.n = Integer.parseInt(f[5]);
+            g.grade = Integer.parseInt(f[6]);
+            g.hearts = Integer.parseInt(f[7]);
+            g.hintR = Integer.parseInt(f[8]);
+            g.hintC = Integer.parseInt(f[9]);
+            g.draftMode = parseBool(f[10]);
+            g.manualPaused = parseBool(f[11]);
+            g.boardDone = parseBool(f[12]);
+            g.boardSolved = parseBool(f[13]);
+            g.boardRestarts = Integer.parseInt(f[14]);
+            g.zen = parseBool(f[15]);
+            g.timerMode = Integer.parseInt(f[16]);
+            g.draftEnabled = parseBool(f[17]);
+            g.elapsedMs = Long.parseLong(f[18]);
+            g.remainingMs = Long.parseLong(f[19]);
+            g.overtime = parseBool(f[20]);
+            g.parMs = Long.parseLong(f[21]);
+            String[] a = f[22].split(",");
+            if (a.length != 7) return null;
+            g.attempt.heartsLost = Integer.parseInt(a[0]);
+            g.attempt.hints = Integer.parseInt(a[1]);
+            g.attempt.drafts = Integer.parseInt(a[2]);
+            g.attempt.strikes = Integer.parseInt(a[3]);
+            g.attempt.mistakes = Integer.parseInt(a[4]);
+            g.attempt.actions = Integer.parseInt(a[5]);
+            g.attempt.recorded = parseBool(a[6]);
+            if (g.n < 5 || g.n > 9 || g.hearts < 0 || g.hearts > 3
+                    || g.diffPref < 0 || g.diffPref > 5) return null;
+            g.state = decodeGrid(f[23], g.n);
+            if (g.state == null) return null;
+            int undoCount = Integer.parseInt(f[24]);
+            if (undoCount < 0 || undoCount > UndoStack.CAP
+                    || f.length != 25 + undoCount) return null;
+            for (int i = 0; i < undoCount; i++) {
+                String[] e = f[25 + i].split(":", -1);
+                if (e.length != 2) return null;
+                int[][] grid = decodeGrid(e[1], g.n);
+                if (grid == null) return null;
+                g.undoEntries.add(new UndoStack.Entry(grid,
+                        Integer.parseInt(e[0])));
+            }
+            return g;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static boolean parseBool(String s) {
+        if ("1".equals(s)) return true;
+        if ("0".equals(s)) return false;
+        throw new IllegalArgumentException("bool: " + s);
+    }
+
+    private static String encodeGrid(int[][] grid) {
+        StringBuilder sb = new StringBuilder();
+        for (int[] row : grid) for (int v : row) sb.append((char) ('0' + v));
+        return sb.toString();
+    }
+
+    private static int[][] decodeGrid(String s, int n) {
+        if (s.length() != n * n) return null;
+        int[][] grid = new int[n][n];
+        for (int i = 0; i < s.length(); i++) {
+            int v = s.charAt(i) - '0';
+            if (v < Eliminations.EMPTY || v > Eliminations.DRAFT) return null;
+            grid[i / n][i % n] = v;
+        }
+        return grid;
+    }
+}
