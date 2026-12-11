@@ -7,10 +7,10 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.18** (versionCode 19) in
-this repo's `src/` tree — including personal bests (v1.17, §11.3) and
+**Reference implementation:** Android, **v1.19** (versionCode 20) in
+this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
-13.3). The tables and algorithms below are transcribed from that
+13.3), and the started-attempt abandonment rule (v1.19, §11.4). The tables and algorithms below are transcribed from that
 source and are **exact, not provisional**. `DAILY-SPEC.md` carries the
 portable daily-seeding spec and golden vectors (§13.5) alongside this
 document.
@@ -125,7 +125,7 @@ An **attempt** is one play-through of one board. It starts fresh
 (hearts 3, hint budget 3, counters zeroed, clock at par) when a board
 is dealt or restarted, and ends when the board is solved, restarted,
 or abandoned. Every ended attempt is recorded in stats exactly once,
-subject to the untouched-board skip rule (§11.1).
+subject to the started-attempt rule (§11.1).
 
 ### 4.2 Daily
 
@@ -208,7 +208,7 @@ subject to the untouched-board skip rule (§11.1).
   relaunches (§14) until the player explicitly discards it (New
   puzzle / size / difficulty change). A discarded board is not
   replayable, and discarding records the attempt as abandoned
-  (§11.4). Restart keeps the same board (§5).
+  only if it had started (§11.4). Restart keeps the same board (§5).
 
 ### 4.4 Zen
 
@@ -945,12 +945,19 @@ records** on-device; aggregates (§11.2) and personal bests (§11.3)
 are maintained independently so capping never loses totals or
 records. Corrupt log lines are skipped, never fatal.
 
-**Record-or-skip rule:** each attempt records **once** (a recorded
-flag prevents double-recording, including solved boards). Solved
-attempts always record. Unsolved attempts with **no actions and
-under 5 s elapsed** are skipped, so restart/difficulty spam stays
-clean. No recording happens on relaunch or on Daily↔Endless mode
-switch (the attempt is paused and restored, §14).
+**Record-or-skip rule (owner decision, 2026-12-11; Android
+v1.19):** each attempt records **once** (a recorded flag prevents
+double-recording, including solved boards). Solved attempts always
+record. An unsolved attempt records (abandoned/restarted) **only
+once it has started**: a Mate has been placed at least once
+(removing/undoing it does not un-start the attempt), a heart has
+been lost, or a hint credit has been spent. X marks, draft ghosts,
+timer elapsed, and menu browsing do **not** start an attempt — so
+New puzzle / Restart / grid-size / difficulty changes before that
+point record **nothing**: no history row, no streak reset, no
+restart tally. No recording happens on relaunch or on
+Daily↔Endless mode switch (the attempt is paused and restored,
+§14).
 
 ### 11.2 Aggregates and clean solves
 
@@ -1042,10 +1049,16 @@ decision, 2026-12-11; Android v1.17).
 - **Abandoned recording:** explicitly discarding an Endless board —
   New puzzle, size change, or difficulty change, including
   discarding the saved Endless slot from the Daily screen — records
-  the attempt once as **abandoned** (untouched <5 s skip applies)
-  and resets the endless solve streak. Restart records **restarted**.
-  A Daily attempt discarded by day rollover is **not** recorded.
-  Mode switches never record.
+  the attempt once as **abandoned** and resets the endless solve
+  streak, **only if the attempt had started** (§11.1: Mate placed,
+  heart lost, or hint spent). Discarding an unstarted board records
+  nothing and leaves the streak untouched, so changing grid size or
+  difficulty is always free until the first Mate. Restart records
+  **restarted** under the same started rule (heart-exhaustion
+  restarts always qualify via hearts lost) and increments the
+  board restart tally only for started attempts. A Daily attempt
+  discarded by day rollover is **not** recorded. Mode switches
+  never record.
 
 ### 11.5 Personal reset
 
@@ -1448,7 +1461,7 @@ draft-mode toggle, manual-pause flag, done/solved flags, board
 restart count, settings copies (zen, timer mode, allow-draft,
 double-tap-exits-draft), timer elapsed/remaining/overtime/par,
 attempt counters (hearts lost, hints, drafts, strikes, mistakes,
-actions, recorded, autofinished, zen-used), personal-best outcome
+actions, recorded, autofinished, zen-used, mate-placed), personal-best outcome
 for a solved board, and the **full undo stack** (grid + hearts per
 entry, oldest-first).
 
@@ -1468,7 +1481,8 @@ Behaviour rules:
   algorithm ∈ {legacy, ramp}. A corrupt personal-best outcome drops
   the badge, not the board.
 - An Endless slot matches only its exact (level, preference) board;
-  any Endless change discards it (recording abandoned, §11.4). A
+  any Endless change discards it (recording abandoned only if
+  started, §11.4). A
   Daily slot matches only today's date; a stale daily deals fresh.
   A solved Daily slot restores as the locked final board; pre-
   snapshot solves reconstruct the locked board (all solution Mates
@@ -1494,7 +1508,9 @@ hint-ladder state (legacy glowing hint migrates to a revealed
 ladder; used hints count toward the §6.2 budget, clamped; no heart
 refund); v5 adds attempt zen-used + personal-best outcome (absent =
 standing best shown without claiming a record); v6 adds daily
-algorithm (absent = legacy). Over-cap legacy ghosts trim on restore
+algorithm (absent = legacy); v7 adds attempt mate-placed (absent =
+derived from a Mate on the grid; hearts/hints already imply
+started). Over-cap legacy ghosts trim on restore
 (§6.3). Stats records similarly version by field count: 14 fields
 pre-autofinished, 15 with autofinished, 16 with zen (absent flags
 default false). Personal-bests wire format is versioned (`1` +
@@ -1680,6 +1696,7 @@ web leaderboard is opt-in, aggregates only.
 | D13 | Grades: arc consistency = Expert, Master = deep contradiction only; par table §9 | Earlier grade calibration |
 | D14 | Free/offline/no-ads/no-accounts/zero-permission as product principles (§1) | — |
 | D15 | MIT licence, copyright Patrick Pelletier; non-affiliation disclaimer (§20) | Placeholder licence holder |
+| D16 | Abandoned/restarted records only after attempt starts (first Mate, heart, or hint); unstarted discards record nothing (§11.1/§11.4) | "No actions + under 5 s" skip rule |
 
 ### 18.2 Change process
 

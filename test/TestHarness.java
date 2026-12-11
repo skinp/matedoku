@@ -572,6 +572,25 @@ public class TestHarness {
                 System.out.println("FAIL daily algo snapshot");
                 failures++;
             }
+            // Snapshot v7 carries matePlaced; legacy v6 derives it
+            // from a Mate on the grid (X-only board stays unstarted).
+            String legacyV6Mate = "6|0|41|0|0|7|4|3|-1|-1|0|0|0|0|0"
+                    + "|0|0|1|60000|210000|0|330000|0,0,0,0,0,3,0,0,0|1"
+                    + "|0;-1;-1;-1;;;||0|"
+                    + "2" + "0".repeat(48) + "|0";
+            String legacyV6X = "6|0|41|0|0|7|4|3|-1|-1|0|0|0|0|0"
+                    + "|0|0|1|60000|210000|0|330000|0,0,0,0,0,3,0,0,0|1"
+                    + "|0;-1;-1;-1;;;||0|"
+                    + "1" + "0".repeat(48) + "|0";
+            GameState lv6m = GameState.decode(legacyV6Mate);
+            GameState lv6x = GameState.decode(legacyV6X);
+            if (lv6m == null || !lv6m.attempt.matePlaced
+                    || !lv6m.attempt.started()
+                    || lv6x == null || lv6x.attempt.matePlaced
+                    || lv6x.attempt.started()) {
+                System.out.println("FAIL legacy v6 matePlaced derive");
+                failures++;
+            }
         }
         // ---- v1.8 hybrid B+C board-first UI spec ----
         {
@@ -929,15 +948,34 @@ public class TestHarness {
                 System.out.println("FAIL recorded-by-default attempt"); failures++;
             }
             at.reset();
-            if (!at.isClean() || at.shouldRecord(Stats.RESULT_ABANDONED, 4_999)
-                    || !at.shouldRecord(Stats.RESULT_ABANDONED, 5_000)
+            // v1.19 started rule: X marks/actions/timer alone never
+            // record an abandon/restart; Mate/heart/hint does.
+            at.actions = 9; // X marks, drafts, menu browsing
+            if (!at.isClean() || at.started()
+                    || at.shouldRecord(Stats.RESULT_ABANDONED, 999_000)
+                    || at.shouldRecord(Stats.RESULT_RESTARTED, 999_000)
                     || !at.shouldRecord(Stats.RESULT_SOLVED, 0)) {
-                System.out.println("FAIL attempt record rules"); failures++;
+                System.out.println("FAIL unstarted attempt record rules");
+                failures++;
             }
-            at.actions = 1;
+            at.matePlaced = true;
+            if (!at.started()
+                    || !at.shouldRecord(Stats.RESULT_ABANDONED, 0)
+                    || !at.shouldRecord(Stats.RESULT_RESTARTED, 0)) {
+                System.out.println("FAIL mate-started attempt not recorded");
+                failures++;
+            }
+            at.reset(); at.heartsLost = 1;
+            if (!at.shouldRecord(Stats.RESULT_ABANDONED, 0)) {
+                System.out.println("FAIL heart-started attempt not recorded");
+                failures++;
+            }
+            at.reset(); at.hints = 1;
             if (!at.shouldRecord(Stats.RESULT_RESTARTED, 0)) {
-                System.out.println("FAIL acted attempt not recorded"); failures++;
+                System.out.println("FAIL hint-started attempt not recorded");
+                failures++;
             }
+            at.reset();
             at.hints = 1;
             if (at.isClean()) { System.out.println("FAIL hinted clean"); failures++; }
             at.reset();
@@ -1323,7 +1361,7 @@ public class TestHarness {
             g.attempt.heartsLost = 1; g.attempt.hints = 1;
             g.attempt.drafts = 1; g.attempt.strikes = 1;
             g.attempt.mistakes = 1; g.attempt.actions = 6;
-            g.attempt.recorded = false;
+            g.attempt.recorded = false; g.attempt.matePlaced = true;
             int[][] undoGrid = new int[board.n][board.n];
             undoGrid[0][0] = Eliminations.MANUAL_X;
             g.undoEntries.add(new UndoStack.Entry(undoGrid, 3));
@@ -1352,7 +1390,7 @@ public class TestHarness {
                     || back.attempt.heartsLost != 1 || back.attempt.hints != 1
                     || back.attempt.drafts != 1 || back.attempt.strikes != 1
                     || back.attempt.mistakes != 1 || back.attempt.actions != 6
-                    || back.attempt.recorded
+                    || back.attempt.recorded || !back.attempt.matePlaced
                     || back.undoEntries.size() != 2
                     || back.undoEntries.get(0).hearts != 3
                     || back.undoEntries.get(0).state[0][0] != Eliminations.MANUAL_X

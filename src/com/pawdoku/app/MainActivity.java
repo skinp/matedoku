@@ -1802,6 +1802,7 @@ public class MainActivity extends Activity {
         g.attempt.recorded = attempt.recorded;
         g.attempt.autofinished = attempt.autofinished;
         g.attempt.zenUsed = attempt.zenUsed;
+        g.attempt.matePlaced = attempt.matePlaced;
         g.recordOutcome = recordOutcome == null
                 ? null : recordOutcome.encode();
         g.dailyAlgo = dailyAlgo;
@@ -1862,6 +1863,7 @@ public class MainActivity extends Activity {
         attempt.recorded = g.attempt.recorded;
         attempt.autofinished = g.attempt.autofinished;
         attempt.zenUsed = g.attempt.zenUsed;
+        attempt.matePlaced = g.attempt.matePlaced;
         recordOutcome = PersonalBests.Outcome.decode(g.recordOutcome);
         dailyAlgo = g.dailyAlgo;
         // Playing on in Zen makes this a Zen attempt; a legacy
@@ -1935,11 +1937,14 @@ public class MainActivity extends Activity {
         timer.restore(par, elapsed, par - elapsed, elapsed > par, now);
     }
 
-    /** Record a discarded saved Endless board as abandoned (once:
-     *  untouched/short attempts skip, as with live attempts). */
+    /** Record a discarded saved Endless board as abandoned (once;
+     *  v1.19: only if the attempt had started — a Mate placed,
+     *  a heart lost, or a hint spent. X marks/timer don't count,
+     *  so size/difficulty changes on an unstarted board record
+     *  nothing). */
     private void recordAbandonedSnapshot(GameState g) {
         if (g.attempt.recorded || g.boardSolved) return;
-        if (g.attempt.actions == 0 && g.elapsedMs < 5000) return;
+        if (!g.attempt.started()) return;
         Stats.Record r = new Stats.Record(System.currentTimeMillis(),
                 "endless", g.level, g.n, g.grade, Stats.RESULT_ABANDONED,
                 g.elapsedMs, g.parMs, g.attempt.heartsLost, g.attempt.hints,
@@ -2101,16 +2106,19 @@ public class MainActivity extends Activity {
      * Internal restart: Endless manual restart, heart exhaustion,
      * hard timer expiry. Daily manual restart is
      * unavailable in the menu (see GameState.manualRestartAvailable)
-     * and a solved daily never restarts. Existing behaviour kept:
-     * attempt recorded as restarted, hearts refilled, counters and
-     * clock reset, solve streak unchanged.
+     * and a solved daily never restarts. Attempt recorded as
+     * restarted only if it had started (v1.19; heart-exhaustion
+     * restarts always qualify via hearts lost), hearts refilled,
+     * counters and clock reset, solve streak unchanged.
      */
     private void restart() {
         if (puzzle == null || finishing) return;
         if (dailyMode && boardSolved) return; // daily locked once solved
         manualPaused = false;
+        // v1.19: an unstarted restart records nothing and does
+        // not count toward the board's restart tally either.
+        if (attempt.started()) boardRestarts++;
         recordAttempt(Stats.RESULT_RESTARTED);
-        boardRestarts++;
         pushUndo();
         saveDraftsCleared();
         state = new int[puzzle.n][puzzle.n];
@@ -2714,6 +2722,7 @@ public class MainActivity extends Activity {
                 if (state[cell[0]][cell[1]] != Eliminations.MATE) {
                     state[cell[0]][cell[1]] = Eliminations.MATE;
                     catsPlaced++;
+                    attempt.matePlaced = true;
                 }
                 board.invalidate();
                 updateStatus();
@@ -2771,6 +2780,7 @@ public class MainActivity extends Activity {
             if (puzzle.solutionCol[r] == c) {
                 state[r][c] = Eliminations.MATE;
                 catsPlaced++;
+                attempt.matePlaced = true; // attempt has started
                 attempt.actions++;
                 if (hintTargetR == r && hintTargetC == c)
                     clearHintLadder(); // deduction resolved
@@ -3064,9 +3074,11 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Record the current attempt once. Untouched boards (no actions and
-     * under 5s) aren't recorded, so restart/difficulty spam stays clean.
-     * Solved attempts always record.
+     * Record the current attempt once. Solved attempts always
+     * record; abandoned/restarted only once the attempt has
+     * started (Mate placed / heart lost / hint spent, v1.19),
+     * so New puzzle / Restart / size / difficulty changes on
+     * an unstarted board record nothing.
      */
     private void recordAttempt(int result) {
         if (puzzle == null || !attempt.shouldRecord(result, timer.elapsedMs))

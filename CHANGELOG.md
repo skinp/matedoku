@@ -3,6 +3,29 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.19 (versionCode 20) — 2026-12-11
+
+Abandonment-semantics release. Grades, par times, and daily seeding
+unchanged; still zero permissions.
+
+- **Abandoned only after the first Mate** (owner decision): an
+  attempt counts as started only once a Mate has been placed, a
+  heart lost, or a hint credit spent. Discarding an Endless board
+  before that — New puzzle, Restart, grid-size or difficulty
+  change, including discarding the saved slot from the Daily
+  screen — records **nothing**: no abandoned/restarted row, no
+  endless-streak reset, no restart tally. X marks, draft ghosts,
+  timer elapsed, and menu browsing do not start an attempt, so
+  changing size/difficulty is free until the first Mate. This
+  replaces the old "no actions and under 5 s" skip rule.
+  Heart-exhaustion restarts still record (hearts lost qualify).
+- Snapshot codec **v7** persists the mate-placed flag; v6 and
+  earlier saves derive it from a Mate on the grid (a Mate placed
+  and removed before upgrading discards unrecorded — the safe
+  side).
+- Harness coverage for the started rule (unstarted X/timer spam,
+  Mate/heart/hint starts) and v7/legacy-v6 snapshot behaviour.
+
 ## 1.18 (versionCode 19) — 2026-12-11
 
 Daily grade-ramp + draft double-tap release. Par times unchanged; the

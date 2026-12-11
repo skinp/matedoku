@@ -480,7 +480,9 @@ and definitions must not.
 - **Abandoned recording:** explicitly discarding an Endless board — New
   puzzle, size change, or difficulty change, including discarding the
   saved Endless slot from the Daily screen — records the attempt once as
-  **abandoned** (an untouched attempt under 5 seconds is skipped, the
+  **abandoned** only if the attempt had started (Mate placed, heart
+  lost, or hint spent — DESIGN.md §11.1/§11.4, canonical; an
+  unstarted discard records nothing, the
   existing rule) and resets the endless streak. Restart records
   **restarted** (same-board retry). **No recording** happens on relaunch,
   on Daily↔Endless mode switch (the attempt is paused and restored,
