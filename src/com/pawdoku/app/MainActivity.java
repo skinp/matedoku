@@ -68,7 +68,7 @@ import java.util.concurrent.Executors;
  * (v1.18).
  * No internet permission, no account.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements BoardView.Host {
 
     private SharedPreferences prefs;
     private BoardView board;
@@ -165,6 +165,21 @@ public class MainActivity extends Activity {
     // superseded generation (same level, changed preference, rapid
     // mode switches) can never overwrite the current one.
     private int loadGeneration;
+
+
+    // ---- BoardView.Host ----
+    public Puzzle puzzle() { return puzzle; }
+    public int[][] state() { return state; }
+    public boolean draftMode() { return draftMode; }
+    public boolean draftEnabled() { return draftEnabled; }
+    public boolean manualPaused() { return manualPaused; }
+    public boolean boardDone() { return boardDone; }
+    public boolean finishing() { return finishing; }
+    public int hintStep() { return hintStep; }
+    public int hintR() { return hintR; }
+    public int hintC() { return hintC; }
+    public boolean[][] hintHighlight() { return hintHighlight; }
+    public boolean[][] hintStep2() { return hintStep2; }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -270,7 +285,7 @@ public class MainActivity extends Activity {
             rail.addView(makeBottomBar());
             root.addView(rail, new LinearLayout.LayoutParams(
                     dp(layout.railDp), LinearLayout.LayoutParams.MATCH_PARENT));
-            board = new BoardView(this);
+            board = new BoardView(this, this);
             board.setContentDescription("Matedoku board");
             // Strip stays attached above the grid in landscape too.
             LinearLayout boardWrap = new LinearLayout(this);
@@ -317,7 +332,7 @@ public class MainActivity extends Activity {
                             dp(layout.stripBoardGapDp));
             gapLp.gravity = Gravity.CENTER_HORIZONTAL;
             root.addView(stripGap, gapLp);
-            board = new BoardView(this);
+            board = new BoardView(this, this);
             board.setContentDescription("Matedoku board");
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                     dp(layout.boardSideDp), dp(layout.boardSideDp));
@@ -1578,7 +1593,7 @@ public class MainActivity extends Activity {
     }
 
     /** Manual pause: clock holds, board hides behind a paused veil. */
-    void setManualPaused(boolean paused) {
+    public void setManualPaused(boolean paused) {
         if (finishing && paused) return; // let the cascade land
         if (puzzle == null || boardDone) paused = false;
         manualPaused = paused;
@@ -1772,7 +1787,7 @@ public class MainActivity extends Activity {
         return dailyMode ? "savedDaily" : "savedEndless";
     }
 
-    void persistGameState() {
+    public void persistGameState() {
         if (puzzle == null || state == null) {
             prefs.edit().putBoolean("lastModeDaily", dailyMode).apply();
             return;
@@ -2160,12 +2175,12 @@ public class MainActivity extends Activity {
         persistGameState();
     }
 
-    private void pushUndo() {
+    public void pushUndo() {
         if (state == null) return;
         undoStack.push(state, hearts);
     }
 
-    private void undo() {
+    public void undo() {
         if (finishing || undoStack.isEmpty() || puzzle == null
                 || boardDone) return;
         UndoStack.Entry entry = undoStack.pop();
@@ -2470,7 +2485,7 @@ public class MainActivity extends Activity {
         lastDraftChanged = false;
     }
 
-    void draftTap(int r, int c) {
+    public void draftTap(int r, int c) {
         if (puzzle == null || !draftEnabled || boardDone || finishing)
             return;
         long now = System.currentTimeMillis();
@@ -2773,13 +2788,13 @@ public class MainActivity extends Activity {
 
 
     /** Derived auto-X: empty cell eliminated by a placed Mate. */
-    private boolean isAutoX(int r, int c) {
+    public boolean isAutoX(int r, int c) {
         return puzzle != null && state != null
                 && Eliminations.isAutoX(puzzle.region, state, r, c);
     }
 
     /** Place/remove a Mate. Wrong cell costs a heart (unless zen). */
-    void toggleCat(int r, int c) {
+    public void toggleCat(int r, int c) {
         if (puzzle == null || boardDone || finishing) return;
         // Auto-X cells are logically eliminated by a correct Mate:
         // ignore placement attempts there instead of costing a heart
@@ -2831,7 +2846,7 @@ public class MainActivity extends Activity {
         persistGameState();
     }
 
-    void toggleX(int r, int c) {
+    public void toggleX(int r, int c) {
         if (puzzle == null || boardDone || finishing) return;
         // Tapping an auto-X is a no-op: it is derived, not manual
         // state, so there is nothing to toggle and no action counts.
@@ -2848,7 +2863,7 @@ public class MainActivity extends Activity {
     }
 
     /** One cell of a drag stroke (paint or erase, see DragStroke). */
-    void dragApply(int r, int c, int mode) {
+    public void dragApply(int r, int c, int mode) {
         if (puzzle == null || boardDone || finishing) return;
         if (DragStroke.apply(puzzle.region, state, r, c, mode)) {
             hideHintBanner();
@@ -3992,329 +4007,5 @@ public class MainActivity extends Activity {
 
 
 
-    class BoardView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float cell, ox, oy;
-        private long downTime, lastTapTime;
-        private int downR = -1, downC = -1, lastTapR = -1, lastTapC = -1;
-        private boolean longPressed, dragged;
-        private int dragMode = DragStroke.NONE;
-        private final Handler handler = new Handler(Looper.getMainLooper());
-        private Runnable longPressTask;
-        private final Bitmap matePiece;
-        private final RectF pieceRect = new RectF();
-        private final Paint piecePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
-        BoardView(android.content.Context ctx) {
-            super(ctx);
-            matePiece = Assets.loadMatePiece(ctx); // null -> ⚓ fallback in onDraw
-        }
-
-        @Override
-        protected void onMeasure(int widthSpec, int heightSpec) {
-            int w = MeasureSpec.getSize(widthSpec);
-            int h = MeasureSpec.getSize(heightSpec);
-            int side = h > 0 ? Math.min(w, h) : w;
-            setMeasuredDimension(w, side); // square, as large as fits
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (puzzle == null) {
-                paint.setColor(INK);
-                paint.setTextSize(dp(18));
-                paint.setTextAlign(Paint.Align.CENTER);
-                canvas.drawText("Generating…", getWidth() / 2f, getHeight() / 2f, paint);
-                return;
-            }
-            int n = puzzle.n;
-            float size = Math.min(getWidth(), getHeight());
-            cell = size / n;
-            ox = (getWidth() - size) / 2f;
-            oy = (getHeight() - size) / 2f;
-
-            // region fills
-            for (int r = 0; r < n; r++)
-                for (int c = 0; c < n; c++) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(REGION_COLORS[puzzle.region[r][c] % REGION_COLORS.length]);
-                    canvas.drawRect(ox + c * cell, oy + r * cell,
-                            ox + (c + 1) * cell, oy + (r + 1) * cell, paint);
-                }
-
-            // hint ladder step 1/2: highlighted unit/cells, then
-            // step-2 ringed forced-X squares (step 3 glow below)
-            if (hintStep >= 1 && hintStep <= 2
-                    && hintHighlight != null
-                    && hintHighlight.length == n) {
-                for (int r = 0; r < n; r++)
-                    for (int c = 0; c < n; c++) {
-                        if (!hintHighlight[r][c]) continue;
-                        paint.setStyle(Paint.Style.FILL);
-                        paint.setColor(0x40E5C890);
-                        canvas.drawRect(ox + c * cell, oy + r * cell,
-                                ox + (c + 1) * cell,
-                                oy + (r + 1) * cell, paint);
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeWidth(dp(2));
-                        paint.setColor(YELLOW);
-                        canvas.drawRect(ox + c * cell + 1.5f,
-                                oy + r * cell + 1.5f,
-                                ox + (c + 1) * cell - 1.5f,
-                                oy + (r + 1) * cell - 1.5f, paint);
-                    }
-            }
-            if (hintStep == 2 && hintStep2 != null
-                    && hintStep2.length == n) {
-                for (int r = 0; r < n; r++)
-                    for (int c = 0; c < n; c++) {
-                        if (!hintStep2[r][c]) continue;
-                        float cx = ox + (c + 0.5f) * cell;
-                        float cy = oy + (r + 0.5f) * cell;
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeCap(Paint.Cap.ROUND);
-                        paint.setStrokeWidth(dp(2.6f));
-                        paint.setColor(0xFFEF9F76); // peach ring + X
-                        canvas.drawCircle(cx, cy, cell * 0.40f, paint);
-                        float m = cell * 0.20f;
-                        canvas.drawLine(cx - m, cy - m, cx + m,
-                                cy + m, paint);
-                        canvas.drawLine(cx - m, cy + m, cx + m,
-                                cy - m, paint);
-                    }
-            }
-
-            // hint glow (ladder step 3 reveal)
-            if (hintR >= 0) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(0x66E5C890); // yellow glow
-                canvas.drawRect(ox + hintC * cell, oy + hintR * cell,
-                        ox + (hintC + 1) * cell, oy + (hintR + 1) * cell, paint);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(3));
-                paint.setColor(YELLOW);
-                canvas.drawRect(ox + hintC * cell + 2, oy + hintR * cell + 2,
-                        ox + (hintC + 1) * cell - 2, oy + (hintR + 1) * cell - 2, paint);
-            }
-
-            // derived auto-X from placed Mates (row/col/region/touching);
-            // recomputed every draw, never stored in state
-            boolean[][] autoX = Eliminations.autoX(puzzle.region, state);
-
-            // draft preview eliminations: faint dim + small lavender draft-X
-            // on empty cells a ghost Mate would eliminate (row/col/region/
-            // touching). Distinct from real X marks; vanishes with drafts.
-            boolean[][] draftPreview =
-                    Eliminations.draftPreview(puzzle.region, state);
-            for (int r = 0; r < n; r++)
-                for (int c = 0; c < n; c++) {
-                    if (!draftPreview[r][c]) continue;
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(0x2E232634);
-                    canvas.drawRect(ox + c * cell, oy + r * cell,
-                            ox + (c + 1) * cell, oy + (r + 1) * cell, paint);
-                    float cx = ox + (c + 0.5f) * cell, cy = oy + (r + 0.5f) * cell;
-                    float m = cell * 0.13f;
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeCap(Paint.Cap.ROUND);
-                    paint.setStrokeWidth(dp(1.6f));
-                    paint.setColor(0xCCBABBF1); // Frappé lavender, translucent
-                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
-                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
-                }
-
-            // marks
-            paint.setTextAlign(Paint.Align.CENTER);
-            for (int r = 0; r < n; r++)
-                for (int c = 0; c < n; c++) {
-                    float cx = ox + (c + 0.5f) * cell, cy = oy + (r + 0.5f) * cell;
-                    int s = state[r][c];
-                    if (s == Eliminations.MATE) {
-                        if (matePiece != null) {
-                            float inset = cell * 0.04f;
-                            pieceRect.set(ox + c * cell + inset, oy + r * cell + inset,
-                                    ox + (c + 1) * cell - inset, oy + (r + 1) * cell - inset);
-                            canvas.drawBitmap(matePiece, null, pieceRect, piecePaint);
-                        } else {
-                            paint.setStyle(Paint.Style.FILL);
-                            paint.setColor(CRUST);
-                            paint.setTextSize(cell * 0.72f);
-                            canvas.drawText("⚓", cx, cy + cell * 0.26f, paint);
-                        }
-                    } else if (s == Eliminations.DRAFT) {
-                        // draft ghost: translucent avatar + dashed lavender ring
-                        if (matePiece != null) {
-                            float inset = cell * 0.08f;
-                            pieceRect.set(ox + c * cell + inset, oy + r * cell + inset,
-                                    ox + (c + 1) * cell - inset, oy + (r + 1) * cell - inset);
-                            piecePaint.setAlpha(115);
-                            canvas.drawBitmap(matePiece, null, pieceRect, piecePaint);
-                            piecePaint.setAlpha(255);
-                        } else {
-                            paint.setStyle(Paint.Style.FILL);
-                            paint.setColor(0x8C232634);
-                            paint.setTextSize(cell * 0.66f);
-                            canvas.drawText("⚓", cx, cy + cell * 0.24f, paint);
-                        }
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeWidth(dp(2.2f));
-                        paint.setColor(0xFFBABBF1); // Frappé lavender
-                        paint.setPathEffect(new DashPathEffect(
-                                new float[]{dp(5), dp(4)}, 0));
-                        canvas.drawCircle(cx, cy, cell * 0.44f, paint);
-                        paint.setPathEffect(null);
-                    } else if (s == Eliminations.MANUAL_X || s == Eliminations.WRONG_X || autoX[r][c]) {
-                        // manual X and derived auto-X share the clear
-                        // crust X; wrong guesses stay red. Draft
-                        // preview above remains faint lavender.
-                        paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeCap(Paint.Cap.ROUND);
-                        paint.setStrokeWidth(dp(2.5f));
-                        paint.setColor(s == Eliminations.WRONG_X ? WRONG_X : CRUST);
-                        float m = cell * 0.22f;
-                        canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
-                        canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
-                    }
-                }
-
-            // grid: thin subtle lines only — no bold black region bars;
-            // regions read by colour, boundary gets a slightly deeper tint
-            for (int r = 0; r <= n; r++)
-                for (int c = 0; c < n; c++) {
-                    boolean border = r == 0 || r == n
-                            || puzzle.region[r - 1][c] != puzzle.region[r][c];
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setColor(border ? 0x88232634 : 0x33232634);
-                    paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
-                    canvas.drawLine(ox + c * cell, oy + r * cell,
-                            ox + (c + 1) * cell, oy + r * cell, paint);
-                }
-            for (int c = 0; c <= n; c++)
-                for (int r = 0; r < n; r++) {
-                    boolean border = c == 0 || c == n
-                            || puzzle.region[r][c - 1] != puzzle.region[r][c];
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setColor(border ? 0x88232634 : 0x33232634);
-                    paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
-                    canvas.drawLine(ox + c * cell, oy + r * cell,
-                            ox + c * cell, oy + (r + 1) * cell, paint);
-                }
-            // Draft signalling (v1.12): lavender dashed frame around
-            // the whole board while Draft is on — obvious at a
-            // glance, colours underneath untouched.
-            if (draftMode && draftEnabled && !manualPaused) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(3.5f));
-                paint.setColor(0xFFCA9EE6); // Frappé mauve
-                paint.setPathEffect(new DashPathEffect(
-                        new float[]{dp(12), dp(8)}, 0));
-                float inset = dp(2.5f);
-                canvas.drawRoundRect(new RectF(ox + inset, oy + inset,
-                        ox + size - inset, oy + size - inset),
-                        dp(10), dp(10), paint);
-                paint.setPathEffect(null);
-            }
-            if (manualPaused) drawPausedVeil(canvas);
-        }
-
-        private void drawPausedVeil(Canvas canvas) {
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xD9232634); // crust, mostly opaque: no peeking
-            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            paint.setColor(INK);
-            canvas.drawRect(cx - dp(16), cy - dp(34), cx - dp(5),
-                    cy + dp(2), paint);
-            canvas.drawRect(cx + dp(5), cy - dp(34), cx + dp(16),
-                    cy + dp(2), paint);
-            paint.setTextSize(dp(17));
-            paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText("Paused — tap to resume", cx, cy + dp(34), paint);
-        }
-
-        private int[] cellAt(float x, float y) {
-            if (puzzle == null || cell == 0) return null;
-            int c = (int) ((x - ox) / cell), r = (int) ((y - oy) / cell);
-            if (r < 0 || c < 0 || r >= puzzle.n || c >= puzzle.n) return null;
-            return new int[]{r, c};
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            if (manualPaused) {
-                if (e.getActionMasked() == MotionEvent.ACTION_UP)
-                    setManualPaused(false);
-                return true; // tap only resumes; never marks a cell
-            }
-            if (puzzle == null || boardDone || finishing) return true;
-            int[] rc = cellAt(e.getX(), e.getY());
-            if (draftMode && draftEnabled) {
-                if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null)
-                    draftTap(rc[0], rc[1]);
-                return true;
-            }
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: {
-                    if (rc == null) return true;
-                    downR = rc[0]; downC = rc[1];
-                    downTime = System.currentTimeMillis();
-                    longPressed = false; dragged = false;
-                    // Stroke mode fixed by the starting cell: manual
-                    // X erases, empty paints, anything else no stroke.
-                    dragMode = DragStroke.modeFor(state[downR][downC],
-                            isAutoX(downR, downC));
-                    final int r = downR, c = downC;
-                    longPressTask = () -> {
-                        longPressed = true;
-                        toggleCat(r, c);
-                    };
-                    handler.postDelayed(longPressTask,
-                            ViewConfiguration.getLongPressTimeout());
-                    return true;
-                }
-                case MotionEvent.ACTION_MOVE: {
-                    if (rc == null || longPressed) return true;
-                    if (rc[0] != downR || rc[1] != downC) {
-                        if (!dragged) {
-                            dragged = true;
-                            handler.removeCallbacks(longPressTask);
-                            // One undo snapshot for the whole stroke.
-                            if (dragMode != DragStroke.NONE) {
-                                pushUndo();
-                                dragApply(downR, downC, dragMode);
-                            }
-                        }
-                        dragApply(rc[0], rc[1], dragMode);
-                    }
-                    return true;
-                }
-                case MotionEvent.ACTION_UP: {
-                    handler.removeCallbacks(longPressTask);
-                    if (dragged && dragMode != DragStroke.NONE)
-                        persistGameState();
-                    if (longPressed || dragged || rc == null) return true;
-                    long now = System.currentTimeMillis();
-                    boolean doubleTap = rc[0] == lastTapR && rc[1] == lastTapC
-                            && now - lastTapTime < 350;
-                    if (doubleTap) {
-                        // first tap already toggled an X; undo that, place cat
-                        undo();
-                        toggleCat(rc[0], rc[1]);
-                        lastTapR = lastTapC = -1;
-                    } else {
-                        toggleX(rc[0], rc[1]);
-                        lastTapR = rc[0]; lastTapC = rc[1]; lastTapTime = now;
-                    }
-                    return true;
-                }
-                case MotionEvent.ACTION_CANCEL:
-                    handler.removeCallbacks(longPressTask);
-                    if (dragged && dragMode != DragStroke.NONE)
-                        persistGameState();
-                    return true;
-            }
-            return true;
-        }
-    }
 }
