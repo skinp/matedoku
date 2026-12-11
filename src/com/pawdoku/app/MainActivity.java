@@ -59,6 +59,9 @@ import java.util.concurrent.Executors;
  * solve per size x grade x mode — Normal (Finish it counts,
  * badged autofinished, never clean) and Zen in separate grids;
  * Daily + Endless together within a mode.
+ * Daily grade ramp (v1.18, see Puzzle/DAILY-SPEC.md): Master
+ * weekends only, weekday target ranges Mon..Fri, from
+ * 2026-12-14; earlier/in-progress dailies keep legacy boards.
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
@@ -134,6 +137,7 @@ public class MainActivity extends Activity {
     // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
     boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
+    int dailyAlgo;         // Puzzle.DAILY_ALGO_* the daily was dealt under
     boolean draftMode;     // in-board toggle: taps place ghost Mates
     int timerMode;   // 0 soft par, 1 hard limit, 2 timeout costs a strike
     // Timer: only advances while actively engaged with this board
@@ -1321,7 +1325,10 @@ public class MainActivity extends Activity {
                 + "\u2014 your streak survives.");
         infoRow(col, IconView.LOCK, "Daily locks once solved",
                 "The solved daily is final until tomorrow: no restart, "
-                + "no replay. View or share the result from the menu.");
+                + "no replay. View or share the result from the menu. "
+                + "Daily grades ramp through the week: gentler "
+                + "Mon\u2013Tue, harder Wed\u2013Fri (Expert at most), "
+                + "Master only on Sat\u2013Sun, Sunday hardest.");
         infoRow(col, IconView.FLAME, "Streaks",
                 "Flame by the board: daily streak in Daily, solve "
                 + "streak in Endless.");
@@ -1794,6 +1801,7 @@ public class MainActivity extends Activity {
         g.attempt.zenUsed = attempt.zenUsed;
         g.recordOutcome = recordOutcome == null
                 ? null : recordOutcome.encode();
+        g.dailyAlgo = dailyAlgo;
         g.undoEntries.addAll(undoStack.entriesOldestFirst());
         prefs.edit().putString(snapshotKey(), g.encode())
                 .putBoolean("lastModeDaily", dailyMode).apply();
@@ -1852,6 +1860,7 @@ public class MainActivity extends Activity {
         attempt.autofinished = g.attempt.autofinished;
         attempt.zenUsed = g.attempt.zenUsed;
         recordOutcome = PersonalBests.Outcome.decode(g.recordOutcome);
+        dailyAlgo = g.dailyAlgo;
         // Playing on in Zen makes this a Zen attempt; a legacy
         // solved board (no stored outcome) takes its mode from
         // the snapshot's Zen flag as the best available guess.
@@ -2021,9 +2030,13 @@ public class MainActivity extends Activity {
     void loadDaily() { loadDaily(true); }
 
     /** Daily mode: deterministic 7x7 from the local date (see Puzzle).
-     *  Once solved, today's daily is locked: no replay/restart until
-     *  tomorrow (stats reset reopens it). Mid-attempt restarts after
-     *  losing hearts stay allowed until solved. */
+     *  Grade ramp from 2026-12-14 (Master weekends only); an
+     *  in-progress daily keeps the algorithm it was dealt under
+     *  (snapshot marker), so upgrading never changes today's
+     *  board mid-day. Once solved, today's daily is locked: no
+     *  replay/restart until tomorrow (stats reset reopens it).
+     *  Mid-attempt restarts after losing hearts stay allowed
+     *  until solved. */
     void loadDaily(boolean abandonCurrent) {
         if (finishing) return; // cascade first (under ~2s)
         final int generation = ++loadGeneration;
@@ -2044,13 +2057,19 @@ public class MainActivity extends Activity {
         board.invalidate();
         final int dateInt = dailyDateInt;
         final GameState snapshot = savedSnapshot("savedDaily");
+        // In-progress/solved daily: regenerate with the algorithm
+        // it was dealt under. Fresh daily: algorithm by date cutoff.
+        dailyAlgo = snapshot != null && snapshot.matchesDaily(dateInt)
+                ? snapshot.dailyAlgo
+                : Puzzle.dailyAlgoForDate(dateInt);
+        final int algo = dailyAlgo;
         final boolean locked = GameState.dailyLocked(
                 prefs.getInt("lastDailyDone", 0), dateInt);
         if (effectiveDailyStreak() == 0
                 && prefs.getInt("dailyStreak", 0) != 0)
             prefs.edit().putInt("dailyStreak", 0).apply();
         genPool.execute(() -> {
-            final Puzzle p = Puzzle.forDaily(dateInt);
+            final Puzzle p = Puzzle.forDaily(dateInt, algo);
             ui.post(() -> {
                 if (generation != loadGeneration) return; // superseded
                 puzzle = p;

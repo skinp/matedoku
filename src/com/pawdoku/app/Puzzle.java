@@ -351,27 +351,183 @@ public final class Puzzle {
         return PAR_SECONDS[i][j];
     }
 
-    /**
-     * Daily board seeding — PORTABLE SPEC (both apps implement identically):
-     *   dateInt = YYYY*10000 + MM*100 + DD   (player's local date)
-     *   seed    = splitmix64(dateInt XOR 0x4D415445444F4B55)
-     *             ("MATEDOKU" as ASCII bytes)
-     *   board   = generate(7, new java.util.Random(seed))
-     * java.util.Random is the documented 48-bit LCG, implementable in
-     * any language; generate()'s algorithm (randomSolution ->
-     * growRegions -> repairToUnique, same Random call order) is the
-     * other half of the spec for bit-identical daily boards.
-     */
-    public static long dailySeed(int dateInt) {
-        long z = (dateInt ^ 0x4D415445444F4B55L) + 0x9E3779B97F4A7C15L;
+    // ---- daily board (7x7, deterministic per local date) --------
+    //
+    // PORTABLE SPEC (both apps implement identically; see also
+    // DAILY-SPEC.md for test vectors):
+    //
+    //   dateInt = YYYY*10000 + MM*100 + DD (player's local date)
+    //
+    // Algorithm 0 (legacy, dates before DAILY_RAMP_START and
+    // in-progress boards dealt by older versions):
+    //   seed  = splitmix64(dateInt XOR 0x4D415445444F4B55)
+    //           ("MATEDOKU" as ASCII bytes)
+    //   board = generate(7, new java.util.Random(seed))
+    //
+    // Algorithm 1 (grade ramp, v1.18, dates >= 2026-12-14):
+    //   Master is weekend-only. Target grade range by weekday
+    //   (local date; Mon=1 .. Sun=7):
+    //     Mon Easy-Medium   Tue Easy-Hard    Wed Medium-Expert
+    //     Thu Hard-Expert   Fri Expert       Sat Expert-Master
+    //     Sun Master
+    //   Generate-and-test over a deterministic seed sequence:
+    //     seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B55)
+    //                           + k * 0x9E3779B97F4A7C15)
+    //   for k = 0, 1, 2, ...; board(k) = generate(7,
+    //   new Random(seed(k))), graded with grade(). Note seed(0)
+    //   is the legacy seed, so a date whose legacy board already
+    //   fits its target range keeps that exact board.
+    //   Acceptance, in order:
+    //     phase A, k in [0,120):    grade in target range
+    //     phase B, k in [120,240):  grade in widened range
+    //       Mon Easy-Hard  Tue Easy-Expert  Wed Easy-Expert
+    //       Thu Medium-Expert  Fri Hard-Expert
+    //       Sat Hard-Master  Sun Expert-Master
+    //     phase C, k in [240,600):  hard cap only
+    //       (weekday grade <= Expert, weekend any grade)
+    //   Fallback after 600 attempts: the earliest board seen
+    //   that satisfies the hard cap (tracked throughout); if
+    //   none was seen (probability < (1/3)^600 on a weekday),
+    //   the last board generated. The hard cap therefore holds
+    //   whenever any cap-satisfying board appeared at all.
+    //   Weekday is computed from dateInt with the days-from-
+    //   civil algorithm (no timezone/locale involvement; the
+    //   caller supplies the local date).
+    //
+    // java.util.Random is the documented 48-bit LCG,
+    // implementable in any language; generate()'s algorithm
+    // (randomSolution -> growRegions -> repairToUnique, same
+    // Random call order) and grade()'s technique tiers are the
+    // other halves of the spec for bit-identical daily boards.
+    // An in-progress daily dealt under algorithm 0 keeps that
+    // board after upgrade: the app stores the algorithm in the
+    // board snapshot (GameState.dailyAlgo) and regenerates with
+    // it, so upgrading never changes today's board mid-day.
+
+    /** First date (YYYYMMDD) dealt with the grade ramp. A
+     *  Monday, so the first ramp week runs Mon..Sun intact;
+     *  earlier dates keep their legacy boards exactly. */
+    public static final int DAILY_RAMP_START = 20261214;
+    public static final int DAILY_ALGO_LEGACY = 0;
+    public static final int DAILY_ALGO_RAMP = 1;
+    /** Generate-and-test attempt budgets (see spec above). */
+    public static final int DAILY_PHASE_A_ATTEMPTS = 120;
+    public static final int DAILY_PHASE_B_ATTEMPTS = 240;
+    public static final int DAILY_MAX_ATTEMPTS = 600;
+
+    // Target / widened grade ranges by weekday, index Mon=1..Sun=7
+    // (index 0 unused): {minGrade, maxGrade}.
+    private static final int[][] DAILY_TARGET = {
+            null, {1, 2}, {1, 3}, {2, 4}, {3, 4}, {4, 4}, {4, 5}, {5, 5}};
+    private static final int[][] DAILY_WIDENED = {
+            null, {1, 3}, {1, 4}, {1, 4}, {2, 4}, {3, 4}, {3, 5}, {4, 5}};
+
+    private static long splitmix64(long x) {
+        long z = x + 0x9E3779B97F4A7C15L;
         z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
         z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
         return z ^ (z >>> 31);
     }
 
-    /** The 7x7 daily board for a YYYYMMDD date integer. */
+    /** Legacy daily seed; also seed(0) of the ramp sequence. */
+    public static long dailySeed(int dateInt) {
+        return dailySeed(dateInt, 0);
+    }
+
+    /** Ramp seed sequence: seed(k) for attempt k >= 0. */
+    public static long dailySeed(int dateInt, int attempt) {
+        return splitmix64((dateInt ^ 0x4D415445444F4B55L)
+                + attempt * 0x9E3779B97F4A7C15L);
+    }
+
+    /** Algorithm a fresh daily for this date is dealt with. */
+    public static int dailyAlgoForDate(int dateInt) {
+        return dateInt >= DAILY_RAMP_START
+                ? DAILY_ALGO_RAMP : DAILY_ALGO_LEGACY;
+    }
+
+    /**
+     * Weekday of a YYYYMMDD date: Mon=1 .. Sun=7, via
+     * days-from-civil (Howard Hinnant's algorithm). Pure
+     * arithmetic on the date integer; no timezone involved.
+     */
+    public static int dailyWeekday(int dateInt) {
+        int y = dateInt / 10000, m = dateInt / 100 % 100, d = dateInt % 100;
+        int yy = m <= 2 ? y - 1 : y;
+        int era = Math.floorDiv(yy, 400);
+        int yoe = yy - era * 400;                       // [0, 399]
+        int mp = m > 2 ? m - 3 : m + 9;                // Mar=0..Feb=11
+        int doy = (153 * mp + 2) / 5 + d - 1;
+        int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        long days = era * 146097L + doe - 719468;       // since 1970-01-01
+        // 1970-01-01 was a Thursday (4 with Mon=1).
+        return (int) Math.floorMod(days + 3, 7) + 1;
+    }
+
+    /** Target grade range {min, max} for a weekday (Mon=1..Sun=7). */
+    public static int[] dailyTargetRange(int weekday) {
+        return DAILY_TARGET[weekday].clone();
+    }
+
+    /** Hard cap: Master only on Sat/Sun; weekdays cap at Expert. */
+    public static boolean dailyCapOk(int weekday, int grade) {
+        return weekday >= 6 || grade <= GRADE_EXPERT;
+    }
+
+    /** A dealt daily plus how it was reached (tests / spec). */
+    public static final class DailyBoard {
+        public final Puzzle puzzle;
+        public final int algo;      // DAILY_ALGO_*
+        public final int weekday;   // Mon=1..Sun=7
+        public final int attempts;  // boards generated (1 = seed 0 hit)
+        public final int grade;
+        DailyBoard(Puzzle p, int algo, int weekday, int attempts) {
+            this.puzzle = p; this.algo = algo;
+            this.weekday = weekday; this.attempts = attempts;
+            this.grade = p.grade();
+        }
+    }
+
+    /** The 7x7 daily board for a date, algorithm by cutoff. */
     public static Puzzle forDaily(int dateInt) {
-        return generate(7, new Random(dailySeed(dateInt)));
+        return forDaily(dateInt, dailyAlgoForDate(dateInt));
+    }
+
+    /** The 7x7 daily board under a specific algorithm (snapshot
+     *  restore passes the algorithm the board was dealt with). */
+    public static Puzzle forDaily(int dateInt, int algo) {
+        return forDailyDetailed(dateInt, algo).puzzle;
+    }
+
+    public static DailyBoard forDailyDetailed(int dateInt, int algo) {
+        int weekday = dailyWeekday(dateInt);
+        if (algo != DAILY_ALGO_RAMP) {
+            Puzzle p = generate(7, new Random(dailySeed(dateInt)));
+            return new DailyBoard(p, DAILY_ALGO_LEGACY, weekday, 1);
+        }
+        int[] target = DAILY_TARGET[weekday];
+        int[] widened = DAILY_WIDENED[weekday];
+        Puzzle firstCapOk = null;
+        Puzzle last = null;
+        for (int k = 0; k < DAILY_MAX_ATTEMPTS; k++) {
+            Puzzle p = generate(7, new Random(dailySeed(dateInt, k)));
+            last = p;
+            int g = p.grade();
+            if (firstCapOk == null && dailyCapOk(weekday, g))
+                firstCapOk = p;
+            boolean accept;
+            if (k < DAILY_PHASE_A_ATTEMPTS)
+                accept = g >= target[0] && g <= target[1];
+            else if (k < DAILY_PHASE_B_ATTEMPTS)
+                accept = g >= widened[0] && g <= widened[1];
+            else
+                accept = dailyCapOk(weekday, g);
+            if (accept)
+                return new DailyBoard(p, DAILY_ALGO_RAMP, weekday, k + 1);
+        }
+        Puzzle fallback = firstCapOk != null ? firstCapOk : last;
+        return new DailyBoard(fallback, DAILY_ALGO_RAMP, weekday,
+                DAILY_MAX_ATTEMPTS);
     }
 
     public static Puzzle generate(int n, Random rng) {

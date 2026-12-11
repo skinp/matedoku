@@ -446,6 +446,133 @@ public class TestHarness {
             System.out.println("daily tests done, 2026-12-11 grade="
                     + Puzzle.gradeName(d1.grade()));
         }
+
+        // ---- daily grade ramp (v1.18): Master weekends only,
+        // weekday targets, cutoff, vectors, determinism ----
+        {
+            // Weekday arithmetic (Mon=1..Sun=7), incl. leap day.
+            if (Puzzle.dailyWeekday(20261214) != 1
+                    || Puzzle.dailyWeekday(20261220) != 7
+                    || Puzzle.dailyWeekday(20261211) != 5
+                    || Puzzle.dailyWeekday(20240229) != 4
+                    || Puzzle.dailyWeekday(19700101) != 4
+                    || Puzzle.dailyWeekday(20270101) != 5) {
+                System.out.println("FAIL daily weekday"); failures++;
+            }
+            // Cutoff: before 2026-12-14 legacy, from then ramp.
+            // Today at release (2026-12-11) keeps its legacy board.
+            if (Puzzle.dailyAlgoForDate(20261213)
+                        != Puzzle.DAILY_ALGO_LEGACY
+                    || Puzzle.dailyAlgoForDate(20261214)
+                        != Puzzle.DAILY_ALGO_RAMP
+                    || !Arrays.deepEquals(
+                            Puzzle.forDaily(20261211).region,
+                            Puzzle.forDaily(20261211,
+                                    Puzzle.DAILY_ALGO_LEGACY).region)) {
+                System.out.println("FAIL daily cutoff"); failures++;
+            }
+            // Test vectors (DAILY-SPEC.md): first ramp week.
+            Object[][] vectors = {
+                {20261214, 1, Puzzle.GRADE_EASY, 6,
+                        new int[]{3,5,1,6,0,4,2}, "f17b92a9ddc67f75"},
+                {20261215, 2, Puzzle.GRADE_HARD, 4,
+                        new int[]{3,1,6,4,0,2,5}, "647ab854f1b3bc6a"},
+                {20261216, 3, Puzzle.GRADE_EXPERT, 1,
+                        new int[]{6,0,4,1,3,5,2}, "bcf4e741de614ee9"},
+                {20261217, 4, Puzzle.GRADE_EXPERT, 1,
+                        new int[]{2,0,3,6,4,1,5}, "bdbf55d8ee9a1782"},
+                {20261218, 5, Puzzle.GRADE_EXPERT, 1,
+                        new int[]{6,2,0,5,3,1,4}, "f5e052e6a7c24dc2"},
+                {20261219, 6, Puzzle.GRADE_MASTER, 1,
+                        new int[]{0,5,1,3,6,2,4}, "a0eba422c3906c3f"},
+                {20261220, 7, Puzzle.GRADE_MASTER, 6,
+                        new int[]{3,5,2,0,4,6,1}, "108abd13ba41c156"},
+            };
+            for (Object[] v : vectors) {
+                Puzzle.DailyBoard b = Puzzle.forDailyDetailed(
+                        (Integer) v[0], Puzzle.DAILY_ALGO_RAMP);
+                long h = 0xcbf29ce484222325L;
+                for (int r = 0; r < 7; r++)
+                    for (int c = 0; c < 7; c++) {
+                        h ^= b.puzzle.region[r][c] + 1;
+                        h *= 0x100000001b3L;
+                    }
+                if (b.weekday != (Integer) v[1]
+                        || b.grade != (Integer) v[2]
+                        || b.attempts != (Integer) v[3]
+                        || !Arrays.equals(b.puzzle.solutionCol,
+                                (int[]) v[4])
+                        || !String.format("%016x", h).equals(v[5])
+                        || b.puzzle.n != 7) {
+                    System.out.println("FAIL daily vector " + v[0]);
+                    failures++;
+                }
+            }
+            // Determinism: same date, same board/attempts twice.
+            Puzzle.DailyBoard m1 = Puzzle.forDailyDetailed(20261214,
+                    Puzzle.DAILY_ALGO_RAMP);
+            Puzzle.DailyBoard m2 = Puzzle.forDailyDetailed(20261214,
+                    Puzzle.DAILY_ALGO_RAMP);
+            if (!Arrays.deepEquals(m1.puzzle.region, m2.puzzle.region)
+                    || m1.attempts != m2.attempts
+                    || m1.grade != m2.grade) {
+                System.out.println("FAIL daily ramp determinism");
+                failures++;
+            }
+            // 26-week sweep: hard cap always (no weekday Master),
+            // grade inside the weekday target range (phase A),
+            // attempts bounded well under the phase budget.
+            int date = 20261214, maxAttempts = 0, masters = 0;
+            for (int i = 0; i < 182; i++) {
+                Puzzle.DailyBoard b = Puzzle.forDailyDetailed(date,
+                        Puzzle.DAILY_ALGO_RAMP);
+                int[] target = Puzzle.dailyTargetRange(b.weekday);
+                if (!Puzzle.dailyCapOk(b.weekday, b.grade)
+                        || (b.weekday < 6
+                                && b.grade == Puzzle.GRADE_MASTER)
+                        || b.grade < target[0] || b.grade > target[1]
+                        || b.attempts > Puzzle.DAILY_PHASE_A_ATTEMPTS
+                        || Puzzle.countSolutions(7, b.puzzle.region,
+                                2, null) != 1) {
+                    System.out.println("FAIL daily ramp sweep " + date
+                            + " grade=" + b.grade
+                            + " attempts=" + b.attempts);
+                    failures++;
+                    break;
+                }
+                maxAttempts = Math.max(maxAttempts, b.attempts);
+                if (b.grade == Puzzle.GRADE_MASTER) masters++;
+                java.util.Calendar cal =
+                        java.util.Calendar.getInstance();
+                cal.set(date / 10000, date / 100 % 100 - 1, date % 100);
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                date = cal.get(java.util.Calendar.YEAR) * 10000
+                        + (cal.get(java.util.Calendar.MONTH) + 1) * 100
+                        + cal.get(java.util.Calendar.DAY_OF_MONTH);
+            }
+            System.out.println("daily ramp tests done, maxAttempts="
+                    + maxAttempts + " masters=" + masters + "/182");
+            // Snapshot v6 carries the daily algorithm; legacy v5
+            // decodes as legacy (in-progress daily preserved).
+            GameState dg = new GameState();
+            dg.dailyMode = true; dg.dailyDateInt = 20261214;
+            dg.n = 7; dg.grade = 1; dg.hearts = 3;
+            dg.state = new int[7][7];
+            dg.dailyAlgo = Puzzle.DAILY_ALGO_RAMP;
+            GameState dgBack = GameState.decode(dg.encode());
+            String legacyV5 = "5|1|41|0|20261211|7|4|3|-1|-1|0|0|0|0|0"
+                    + "|0|0|1|60000|210000|0|330000|0,0,0,0,0,3,0,0,0|1"
+                    + "|0;-1;-1;-1;;;|" + "|" + "0".repeat(49) + "|0";
+            GameState legacy5 = GameState.decode(legacyV5);
+            if (dgBack == null
+                    || dgBack.dailyAlgo != Puzzle.DAILY_ALGO_RAMP
+                    || legacy5 == null
+                    || legacy5.dailyAlgo != Puzzle.DAILY_ALGO_LEGACY
+                    || !legacy5.dailyMode) {
+                System.out.println("FAIL daily algo snapshot");
+                failures++;
+            }
+        }
         // ---- v1.8 hybrid B+C board-first UI spec ----
         {
             // Representative devices: small 16:9, tall 20:9, very tall

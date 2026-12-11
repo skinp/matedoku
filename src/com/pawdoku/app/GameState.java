@@ -29,7 +29,7 @@ import java.util.List;
  * catsPlaced (recounted), timer engaged/last-tick (re-based on
  * resume), dialog depth, generating flag, gesture state, view state.
  *
- * Wire format v5, pipe-separated; cell grids are row-major digit
+ * Wire format v6, pipe-separated; cell grids are row-major digit
  * strings ('0'..'4', Eliminations constants). Corrupt input
  * decodes to null (caller deals a fresh board), never partial.
  * v1 saves (pre-v1.13) still decode: double-tap-exits-draft
@@ -43,6 +43,10 @@ import java.util.List;
  * trimmed by the caller on restore. v4 saves (pre-v1.17) still
  * decode: no personal-best outcome field, so a reopened solved
  * board shows the standing best without claiming a new record.
+ * v5 saves (pre-v1.18) still decode: no daily-algorithm field,
+ * so an in-progress daily regenerates with the legacy
+ * algorithm it was dealt under — upgrading never changes
+ * today's board mid-day.
  */
 public final class GameState {
     public boolean dailyMode;
@@ -66,6 +70,9 @@ public final class GameState {
     // v1.17 personal-best outcome for a solved board (encoded
     // PersonalBests.Outcome), null when none was recorded.
     public String recordOutcome;
+    // v1.18 daily generation algorithm this board was dealt
+    // under (Puzzle.DAILY_ALGO_*); legacy for pre-v1.18 saves.
+    public int dailyAlgo;
     public final List<UndoStack.Entry> undoEntries = new ArrayList<>();
 
     /** Daily is locked once solved today (stats reset clears it). */
@@ -119,7 +126,7 @@ public final class GameState {
 
     public String encode() {
         StringBuilder sb = new StringBuilder();
-        sb.append(5)
+        sb.append(6)
           .append('|').append(dailyMode ? 1 : 0)
           .append('|').append(level)
           .append('|').append(diffPref)
@@ -152,6 +159,7 @@ public final class GameState {
           .append('|').append(encodeLadder())
           .append('|').append(recordOutcome == null
                   ? "" : recordOutcome)
+          .append('|').append(dailyAlgo)
           .append('|').append(encodeGrid(state))
           .append('|').append(undoEntries.size());
         for (UndoStack.Entry e : undoEntries)
@@ -168,14 +176,15 @@ public final class GameState {
             boolean v3 = "3".equals(f[0]);
             boolean v4 = "4".equals(f[0]);
             boolean v5 = "5".equals(f[0]);
+            boolean v6 = "6".equals(f[0]);
             if (f.length < 25 || (!v1 && !"2".equals(f[0])
-                    && !v3 && !v4 && !v5))
+                    && !v3 && !v4 && !v5 && !v6))
                 return null;
             // v2 inserts doubleTapDraftExit at 23, v4 inserts the
-            // hint-ladder field at 24 and v5 the personal-best
-            // outcome at 25, shifting the grid/undo fields later
-            // than v1.
-            int gridField = v1 ? 23 : v5 ? 26 : v4 ? 25 : 24;
+            // hint-ladder field at 24, v5 the personal-best
+            // outcome at 25 and v6 the daily algorithm at 26,
+            // shifting the grid/undo fields later than v1.
+            int gridField = v1 ? 23 : v6 ? 27 : v5 ? 26 : v4 ? 25 : 24;
             GameState g = new GameState();
             g.dailyMode = parseBool(f[1]);
             g.level = Integer.parseInt(f[2]);
@@ -201,7 +210,7 @@ public final class GameState {
             String[] a = f[22].split(",");
             // v3+ attempt tuple adds autofinished as the 8th
             // value; v5 adds zenUsed as the 9th.
-            if (a.length != (v5 ? 9 : v3 || v4 ? 8 : 7)) return null;
+            if (a.length != (v5 || v6 ? 9 : v3 || v4 ? 8 : 7)) return null;
             g.attempt.heartsLost = Integer.parseInt(a[0]);
             g.attempt.hints = Integer.parseInt(a[1]);
             g.attempt.drafts = Integer.parseInt(a[2]);
@@ -209,16 +218,22 @@ public final class GameState {
             g.attempt.mistakes = Integer.parseInt(a[4]);
             g.attempt.actions = Integer.parseInt(a[5]);
             g.attempt.recorded = parseBool(a[6]);
-            if (v3 || v4 || v5) g.attempt.autofinished = parseBool(a[7]);
-            if (v5) g.attempt.zenUsed = parseBool(a[8]);
+            if (v3 || v4 || v5 || v6) g.attempt.autofinished = parseBool(a[7]);
+            if (v5 || v6) g.attempt.zenUsed = parseBool(a[8]);
             if (g.n < 5 || g.n > 9 || g.hearts < 0 || g.hearts > 3
                     || g.diffPref < 0 || g.diffPref > 5) return null;
             if (!v1) g.doubleTapDraftExit = parseBool(f[23]);
-            if ((v4 || v5) && !decodeLadder(g, f[24])) return null;
-            if (v5 && !f[25].isEmpty()) {
+            if ((v4 || v5 || v6) && !decodeLadder(g, f[24])) return null;
+            if ((v5 || v6) && !f[25].isEmpty()) {
                 // Corrupt outcome drops the badge, not the board.
                 if (PersonalBests.Outcome.decode(f[25]) != null)
                     g.recordOutcome = f[25];
+            }
+            if (v6) {
+                g.dailyAlgo = Integer.parseInt(f[26]);
+                if (g.dailyAlgo != Puzzle.DAILY_ALGO_LEGACY
+                        && g.dailyAlgo != Puzzle.DAILY_ALGO_RAMP)
+                    return null;
             }
             g.state = decodeGrid(f[gridField], g.n);
             if (g.state == null) return null;
