@@ -7,7 +7,7 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.23** (versionCode 24) in
+**Reference implementation:** Android, **v1.24** (versionCode 25) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
@@ -76,7 +76,7 @@ reporting SDKs.
   cover the rest.)
 - Every generated board has a **unique solution**. A board with zero or
   multiple solutions must never be presented (§12 guarantees this).
-- Board sizes: **5×5 through 9×9** in Endless; the **Daily is always
+- Board sizes: **5×5 through 10×10** in Endless; the **Daily is always
   7×7** (§4.2).
 
 A board is won when all N Mates are placed on the solution cells.
@@ -106,7 +106,7 @@ stored grid whenever needed, so they can never drift out of sync.
 
 | | Daily | Endless |
 |---|---|---|
-| Size | always 7×7 | 5×5–9×9 |
+| Size | always 7×7 | 5×5–10×10 |
 | Source | deterministic from local date (§13) | deterministic from internal level + difficulty preference (§4.3) |
 | Grade | weekday ramp, Master weekends only (§4.2) | whatever generates, or generate-and-test toward a preference (§4.3) |
 | Restart | **no manual restart, ever** | manual Restart available |
@@ -185,14 +185,14 @@ subject to the started-attempt rule (§11.1).
 
 ### 4.3 Endless
 
-- Boards of 5×5–9×9, generated on demand, with an optional difficulty
-  (grade) preference: **Any, Easy, Medium, Hard, Expert, Master**
+- Boards of 5×5–10×10, generated on demand, with an optional difficulty
+  (grade) preference: **Any, Easy, Medium, Hard, Expert, Master, Extreme**
   (internal values 0–5; default Any).
 - Progression is driven by an internal **level** counter. Level
   determines size in bands of 20: levels 1–20 → 5×5, 21–40 → 6×6,
-  41–60 → 7×7, 61–80 → 8×8, 81+ → 9×9 (`sizeForLevel`). The grid-size
+  41–60 → 7×7, 61–80 → 8×8, 81–100 → 9×9, 101+ → 10×10 (`sizeForLevel`). The grid-size
   selector jumps to the first level of that size's band (5×5→1,
-  6×6→21, 7×7→41, 8×8→61, 9×9→81). Size and difficulty are
+  6×6→21, 7×7→41, 8×8→61, 9×9→81, 10×10→101). Size and difficulty are
   chosen together in the game menu's NEW PUZZLE section: chips only
   **stage** a selection and the current board is untouched until
   the explicit **Create** button applies both and deals (v1.20).
@@ -493,7 +493,7 @@ Draft mode sketches hypothetical placements before committing.
   dim plus a small translucent lavender X — clearly distinct from
   real auto-X, and suppressed where real auto-X already applies.
 - **Concurrent ghost cap by board size:** at most **1 ghost on 5×5,
-  2 on 6×6, 2 on 7×7, 3 on 8×8, 3 on 9×9** at once. Ghosts within the
+  2 on 6×6, 2 on 7×7, 3 on 8×8, 3 on 9×9, 3 on 10×10** at once. Ghosts within the
   cap may still mutually conflict — drafts are a thinking tool, not a
   partial solution — but the whole board must never be ghostable.
   The cap is **concurrent only**: no per-game placement budget, no
@@ -666,8 +666,8 @@ generation/cascade, board input is ignored.
 ## 8. Difficulty grades
 
 Boards are graded by the hardest reasoning technique a solver needs.
-The five grades, in order, are **Easy (1), Medium (2), Hard (3),
-Expert (4), Master (5)**. The taxonomy is cumulative — each grade may
+The six grades, in order, are **Easy (1), Medium (2), Hard (3),
+Expert (4), Master (5), Extreme (6)** (v1.24). The taxonomy is cumulative — each grade may
 use the techniques below it — and the boundaries are normative:
 
 | Grade | Pill | Descriptor | Required technique ceiling |
@@ -676,13 +676,21 @@ use the techniques below it — and the boundaries are normative:
 | Medium | `MED` | pointing/locking | Pointing/locking (region↔line) |
 | Hard | `HARD` | subsets, no lookahead | Subsets / Hall sets / pigeonhole. **No arc consistency, zero hypotheticals** |
 | Expert | `EXPERT` | arc lookahead | Arc consistency / one-step lookahead |
-| Master | `MASTER` | deep contradiction | Deep multi-step contradiction only |
+| Master | `MASTER` | deep contradiction | Exactly one deep-contradiction stall |
+| Extreme | `EXTREME` | repeated contradiction | ≥2 contradiction stalls, longer chains |
 
 - **Arc consistency belongs to Expert, not Hard.** A board needing
   arc consistency or any lookahead must not be labelled Hard.
 - **Master is reserved** for boards where deep multi-step
   contradiction is genuinely required; a board solvable by one-step
-  lookahead is Expert.
+  lookahead is Expert. **Extreme** (v1.24) is ≥2 contradiction
+  stalls in the grader simulation — repeated/longer chains, not a
+  density score. Measured stall distribution: Extreme ~1% at 5×5
+  rising to ~18% at 10×10, so Endless Extreme preference caps are
+  80 attempts (24 at 9×9, 16 at 10×10 where generation is ~0.8 s/board),
+  closest grade on cap. **Daily is unchanged:** 7×7, Master weekends
+  only, and a daily candidate grading Extreme deals/displays as
+  Master (grade capped), so daily boards do not move.
 - Easy–Hard must be solvable with **zero hypotheticals**.
 - Grade is a property of the generated board, computed by the grader
   (§12.4), shown to the player (difficulty pill). The same board must
@@ -704,13 +712,14 @@ Par time in **seconds** by size (rows) and grade (columns). Monotone
 in both. This table is normative; computing par by formula is
 non-conformant.
 
-| Size | Easy | Medium | Hard | Expert | Master |
-|---|---|---|---|---|---|
-| 5×5 | 90 | 105 | 120 | 150 | 180 |
-| 6×6 | 120 | 150 | 180 | 225 | 270 |
-| 7×7 | 180 | 225 | 270 | 330 | 405 |
-| 8×8 | 240 | 300 | 375 | 465 | 570 |
-| 9×9 | 300 | 390 | 480 | 600 | 825 |
+| Size | Easy | Medium | Hard | Expert | Master | Extreme |
+|---|---|---|---|---|---|---|
+| 5×5 | 90 | 105 | 120 | 150 | 180 | 225 |
+| 6×6 | 120 | 150 | 180 | 225 | 270 | 330 |
+| 7×7 | 180 | 225 | 270 | 330 | 405 | 495 |
+| 8×8 | 240 | 300 | 375 | 465 | 570 | 690 |
+| 9×9 | 300 | 390 | 480 | 600 | 825 | 990 |
+| 10×10 | 375 | 480 | 600 | 750 | 990 | 1200 |
 
 Daily (7×7) pars: 3:00 / 3:45 / 4:30 / **5:30** (Expert) / 6:45.
 Out-of-range size/grade inputs clamp to the table edge. Par feeds the
@@ -892,8 +901,8 @@ phones), accounting for font scaling. Chip text model: longest label
   locked", streak) and **no** Restart/size/difficulty (hidden);
   Endless → icon action cards Restart this board / Pause-or-Resume;
   solved board (either mode) → View result / Share result. Endless
-  only: NEW PUZZLE section — GRID SIZE chips (5×5…9×9) and
-  DIFFICULTY chips (Any/Easy/Medium/Hard/Expert/Master) stage a
+  only: NEW PUZZLE section — GRID SIZE chips (5×5…10×10) and
+  DIFFICULTY chips (Any/Easy/Medium/Hard/Expert/Master/Extreme) stage a
   selection without dealing; a primary **Create N×N · Difficulty**
   button applies both and deals the fresh board (§4.3). Helper:
   "Pick size and difficulty, then Create. Nothing changes until
@@ -1301,7 +1310,8 @@ all true; `placed[r]` = column or −1). Loop until all rows placed:
    Mate in the unplaced row with fewest candidates (ties: lowest
    row; peek at the solution to continue grading), restart loop.
 
-Final grade: guesses ≥1 → **Master**; else highest tier used
+Final grade: guesses ≥2 → **Extreme**, guesses =1 → **Master**
+(Daily candidates cap at Master, §8); else highest tier used
 1/2/3/4 → **Easy/Medium/Hard/Expert**. A density score
 `(tier2Elims + 2·tier3Elims + 3·tier4Elims) / n²` is computed for
 information only and never affects the grade.

@@ -151,6 +151,7 @@ public final class UiSpec {
             case Puzzle.GRADE_HARD: return "HARD";
             case Puzzle.GRADE_EXPERT: return "EXPERT";
             case Puzzle.GRADE_MASTER: return "MASTER";
+            case Puzzle.GRADE_EXTREME: return "EXTREME";
             default: return "—";
         }
     }
@@ -167,6 +168,7 @@ public final class UiSpec {
             case 7: return 41;
             case 8: return 61;
             case 9: return 81;
+            case 10: return 101;
             default: return 1;
         }
     }

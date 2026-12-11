@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Personal bests (v1.17): fastest eligible solve per board
- * size (5..9) x grade (1 Easy .. 5 Master) x mode (Normal /
+ * size (5..10) x grade (1 Easy .. 6 Extreme) x mode (Normal /
  * Zen, kept as two separate grids, never mixed). Pure Java so
  * the JVM harness tests the record rules directly.
  *
@@ -166,10 +166,10 @@ public final class PersonalBests {
     }
 
     // [zen ? 1 : 0][size-5][grade-1]; null = no solve recorded yet.
-    private final Entry[][][] grid = new Entry[2][5][5];
+    private final Entry[][][] grid = new Entry[2][6][6];
 
     public static boolean validCell(int size, int grade) {
-        return size >= 5 && size <= 9 && grade >= 1 && grade <= 5;
+        return size >= 5 && size <= 10 && grade >= 1 && grade <= 6;
     }
 
     /**
@@ -223,8 +223,8 @@ public final class PersonalBests {
 
     public void reset() {
         for (int m = 0; m < 2; m++)
-            for (int i = 0; i < 5; i++)
-                for (int j = 0; j < 5; j++) grid[m][i][j] = null;
+            for (int i = 0; i < 6; i++)
+                for (int j = 0; j < 6; j++) grid[m][i][j] = null;
     }
 
     /**

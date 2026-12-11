@@ -20,6 +20,7 @@ static final int[] REGION_COLORS = {
         0xFF8CAAEE, // blue
         0xFFCA9EE6, // mauve
         0xFFF4B8E4, // pink
+        0xFFBABBF1, // lavender (10th region, v1.24)
 };
 static final int BG = 0xFF303446;       // base
 static final int MANTLE = 0xFF292C3C;
@@ -37,7 +38,7 @@ static final int WRONG_X = 0xFF9E2B25;  // deep red, reads on pastel accents
     /** Grade colours, gentle -> alarming: green/teal/yellow/peach/red. */
 static int gradeColor(int grade) {
     int[] colors = {SURFACE0, 0xFFA6D189, 0xFF81C8BE,
-            0xFFE5C890, 0xFFEF9F76, 0xFFE78284};
-    return colors[Math.max(0, Math.min(5, grade))];
+            0xFFE5C890, 0xFFEF9F76, 0xFFE78284, 0xFFCA9EE6};
+    return colors[Math.max(0, Math.min(6, grade))];
 }
 }

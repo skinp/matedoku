@@ -109,7 +109,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     int level;
     boolean zen;
     int completed;
-    int diffPref;    // 0 Any, 1 Easy, 2 Medium, 3 Hard, 4 Expert, 5 Master
+    int diffPref;    // 0 Any, 1 Easy .. 5 Master, 6 Extreme
     boolean draftEnabled;  // Settings switch: Draft mode available at all
     boolean doubleTapDraftExit = true; // Settings, default ON (v1.12)
     // Settings, default ON (v1.14): FLAG_KEEP_SCREEN_ON while resumed.
@@ -258,7 +258,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         diffPref = prefs.getInt("diffPref", 0);
         // Old values 1..3 meant Easy/Medium/Hard and keep that meaning in
         // the five-grade scale; anything out of range resets to Any.
-        if (diffPref < 0 || diffPref > 5) diffPref = 0;
+        if (diffPref < 0 || diffPref > 6) diffPref = 0;
         timerMode = prefs.getInt("timerMode", 0);
         draftEnabled = prefs.getBoolean("draftEnabled", true);
         doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", true);

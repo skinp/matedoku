@@ -248,8 +248,8 @@ public class Stats {
 
     public static class Aggregates {
         public final Bucket overall = new Bucket();
-        public final Bucket[] byGrade = new Bucket[6]; // index 1..5
-        public final Bucket[] bySize = new Bucket[5];  // index size-5
+        public final Bucket[] byGrade = new Bucket[7]; // index 1..6
+        public final Bucket[] bySize = new Bucket[6];  // index size-5
         public int currentStreak, bestStreak;
         public int legacySolved;          // pre-v1.4 solves (grade unknown)
         public long firstMasterClear;     // timestamp, 0 = not yet
@@ -272,8 +272,8 @@ public class Stats {
 
         public void add(Record r) {
             overall.add(r);
-            if (r.grade >= 1 && r.grade <= 5) byGrade[r.grade].add(r);
-            if (r.size >= 5 && r.size <= 9) bySize[r.size - 5].add(r);
+            if (r.grade >= 1 && r.grade <= 6) byGrade[r.grade].add(r);
+            if (r.size >= 5 && r.size <= 10) bySize[r.size - 5].add(r);
             if (r.result == RESULT_SOLVED) {
                 currentStreak++;
                 if (currentStreak > bestStreak) bestStreak = currentStreak;
@@ -298,10 +298,10 @@ public class Stats {
          * Returns null when there is nothing sensible to say yet.
          */
         public String recommendation() {
-            for (int g = 5; g >= 1; g--) {
+            for (int g = 6; g >= 1; g--) {
                 Bucket b = byGrade[g];
                 if (b.solved >= 5 && b.cleanRate() >= 0.6) {
-                    if (g == 5) return "You're cleaning Master boards — "
+                    if (g == 6) return "You're cleaning Extreme boards — "
                             + "nothing above you, Captain. 🏆";
                     return "You're cleaning " + Puzzle.gradeName(g)
                             + " boards (" + Math.round(b.cleanRate() * 100)
@@ -310,7 +310,7 @@ public class Stats {
                 }
             }
             int most = 0;
-            for (int g = 1; g <= 5; g++)
+            for (int g = 1; g <= 6; g++)
                 if (byGrade[g].attempts > byGrade[most].attempts) most = g;
             if (most >= 2 && byGrade[most].attempts >= 8
                     && byGrade[most].solveRate() < 0.4) {
@@ -329,8 +329,8 @@ public class Stats {
               .append(legacySolved).append(';').append(firstMasterClear)
               .append(';').append(firstCleanMaster).append(';')
               .append(firstCleanSolve).append(';').append(overall.encode());
-            for (int g = 1; g <= 5; g++) sb.append(';').append(byGrade[g].encode());
-            for (int i = 0; i < 5; i++) sb.append(';').append(bySize[i].encode());
+            for (int g = 1; g <= 6; g++) sb.append(';').append(byGrade[g].encode());
+            for (int i = 0; i < 6; i++) sb.append(';').append(bySize[i].encode());
             return sb.toString();
         }
 
@@ -339,9 +339,9 @@ public class Stats {
             if (s == null || s.isEmpty()) return a;
             try {
                 String[] f = s.split(";");
-                // 6 header fields + overall + 5 grade + 5 size buckets.
-                // Corrupt/short input decodes to empty aggregates,
-                // never a half-populated mix.
+                // 6 header + overall + grade + size buckets.
+                // v1.24: 6 grades + 6 sizes (19 fields); legacy
+                // 5+5 (17 fields) still decodes, new buckets empty.
                 if (f.length < 17) return a;
                 a.currentStreak = Integer.parseInt(f[0]);
                 a.bestStreak = Integer.parseInt(f[1]);
@@ -350,8 +350,13 @@ public class Stats {
                 a.firstCleanMaster = Long.parseLong(f[4]);
                 a.firstCleanSolve = Long.parseLong(f[5]);
                 copyInto(Bucket.decode(f[6]), a.overall);
-                for (int g = 1; g <= 5; g++) copyInto(Bucket.decode(f[6 + g]), a.byGrade[g]);
-                for (int i = 0; i < 5; i++) copyInto(Bucket.decode(f[12 + i]), a.bySize[i]);
+                if (f.length >= 19) {
+                    for (int g = 1; g <= 6; g++) copyInto(Bucket.decode(f[6 + g]), a.byGrade[g]);
+                    for (int i = 0; i < 6; i++) copyInto(Bucket.decode(f[13 + i]), a.bySize[i]);
+                } else {
+                    for (int g = 1; g <= 5; g++) copyInto(Bucket.decode(f[6 + g]), a.byGrade[g]);
+                    for (int i = 0; i < 5; i++) copyInto(Bucket.decode(f[12 + i]), a.bySize[i]);
+                }
             } catch (Exception ignored) {
                 return new Aggregates();
             }

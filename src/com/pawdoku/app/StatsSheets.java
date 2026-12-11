@@ -407,17 +407,17 @@ void addRecordsSection(LinearLayout col) {
     addRecordsGrid(col, true);
 }
 void addRecordsGrid(LinearLayout col, boolean zen) {
-    String mode = PersonalBests.modeName(host.zen);
+    String mode = PersonalBests.modeName(zen);
     TextView head = new TextView(host);
-    head.setText(host.zen ? "\uD83E\uDDD8 ZEN RECORDS" : "\u2693 NORMAL RECORDS");
+    head.setText(zen ? "\uD83E\uDDD8 ZEN RECORDS" : "\u2693 NORMAL RECORDS");
     head.setTextSize(14);
     head.setTypeface(Typeface.DEFAULT_BOLD);
     head.setTextColor(INK);
     head.setPadding(host.dp(20), host.dp(12), host.dp(20), host.dp(2));
     col.addView(head);
     PersonalBests.Entry overall =
-            host.personalBests.fastestOverall(host.zen);
-    host.sheets.helperText(col, host.zen
+            host.personalBests.fastestOverall(zen);
+    host.sheets.helperText(col, zen
             ? "Boards Zen touched at any point land here."
             : "Finish it counts here, badged autofinished.");
     host.sheets.helperText(col, overall == null
@@ -435,13 +435,13 @@ void addRecordsGrid(LinearLayout col, boolean zen) {
     gridCard.setBackground(host.sheets.rounded(MANTLE, 14, SURFACE0));
     gridCard.setContentDescription(mode + " personal bests grid");
     String[] gradeShort = {"Easy", "Med", "Hard", "Expert",
-            "Master"};
+            "Master", "Extreme"};
     LinearLayout headRow = new LinearLayout(host);
     TextView corner = new TextView(host);
     corner.setText("");
     headRow.addView(corner, new LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.62f));
-    for (int g = 1; g <= 5; g++) {
+    for (int g = 1; g <= 6; g++) {
         TextView h = new TextView(host);
         h.setText(gradeShort[g - 1]);
         h.setTextSize(11);
@@ -459,7 +459,7 @@ void addRecordsGrid(LinearLayout col, boolean zen) {
         headRow.addView(h, hLp);
     }
     gridCard.addView(headRow);
-    for (int n = 5; n <= 9; n++) {
+    for (int n = 5; n <= 10; n++) {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView sizeLabel = new TextView(host);
@@ -477,8 +477,8 @@ void addRecordsGrid(LinearLayout col, boolean zen) {
                         0.62f);
         sLp.setMargins(host.dp(2), host.dp(2), host.dp(2), host.dp(2));
         row.addView(sizeLabel, sLp);
-        for (int g = 1; g <= 5; g++) {
-            PersonalBests.Entry e = host.personalBests.get(n, g, host.zen);
+        for (int g = 1; g <= 6; g++) {
+            PersonalBests.Entry e = host.personalBests.get(n, g, zen);
             LinearLayout cellView = new LinearLayout(host);
             cellView.setOrientation(LinearLayout.VERTICAL);
             cellView.setGravity(Gravity.CENTER);
@@ -725,7 +725,7 @@ void showStats() {
     col.addView(host.sheets.sectionLabel("MASTERY BY GRADE"));
     host.sheets.helperText(col, "Bar = clean solves (no hearts lost, "
             + "no hints, no Finish it).");
-    for (int g = 1; g <= 5; g++) {
+    for (int g = 1; g <= 6; g++) {
         Stats.Bucket b = host.stats.byGrade[g];
         barRow(col, Puzzle.gradeName(g), gradeColor(g),
                 b.cleanRate(), gradeColor(g),
@@ -738,7 +738,7 @@ void showStats() {
     // ---- time vs par: half-full bar = exactly par ----
     col.addView(host.sheets.sectionLabel("TIME VS PAR"));
     host.sheets.helperText(col, "Half-full bar = par. Shorter is faster.");
-    for (int g = 1; g <= 5; g++) {
+    for (int g = 1; g <= 6; g++) {
         Stats.Bucket b = host.stats.byGrade[g];
         double ratio = b.avgTimeVsPar();
         barRow(col, Puzzle.gradeName(g), gradeColor(g),
@@ -752,7 +752,7 @@ void showStats() {
 
     // ---- by host.board size: bar = solve rate ----
     col.addView(host.sheets.sectionLabel("BY BOARD SIZE"));
-    for (int n = 5; n <= 9; n++) {
+    for (int n = 5; n <= 10; n++) {
         Stats.Bucket b = host.stats.bySize[n - 5];
         barRow(col, n + "\u00D7" + n, BLUE, b.solveRate(), BLUE,
                 b.attempts == 0 ? "not played yet"

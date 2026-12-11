@@ -9,7 +9,7 @@ package com.pawdoku.app;
  * {@link #limitForSize} ghosts on the board at once, depending
  * on board size:
  *
- *   5x5 -> 1    6x6 -> 2    7x7 -> 2    8x8 -> 3    9x9 -> 3
+ *   5x5 -> 1    6x6 -> 2    7x7 -> 2    8x8 -> 3    9x9 -> 3    10x10 -> 3
  *
  * Removing or clearing a ghost frees its slot immediately; there
  * is no per-game placement budget and no mode selector. A tap

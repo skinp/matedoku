@@ -437,7 +437,7 @@ void showGameSheet() {
         final int curDiff = host.diffPref;
         final int[] staged = {curSize, curDiff};
         final String[] diffNames = {"Any", "Easy", "Medium",
-                "Hard", "Expert", "Master"};
+                "Hard", "Expert", "Master", "Extreme"};
         final TextView[] createBtn = new TextView[1];
         Runnable refreshCreate = () -> {
             String label = "Create " + staged[0] + "\u00D7"
@@ -450,7 +450,7 @@ void showGameSheet() {
         col.addView(sectionLabel("NEW PUZZLE \u00B7 GRID SIZE"));
         choiceRow(col,
                 new String[]{"5\u00D75", "6\u00D76", "7\u00D77",
-                        "8\u00D78", "9\u00D79"},
+                        "8\u00D78", "9\u00D79", "10\u00D710"},
                 curSize - 5, pos -> {
                     staged[0] = pos + 5;
                     refreshCreate.run();
@@ -458,7 +458,7 @@ void showGameSheet() {
         col.addView(sectionLabel("NEW PUZZLE \u00B7 DIFFICULTY"));
         choiceRow(col,
                 new String[]{"Any", "Easy", "Med", "Hard",
-                        "Expert", "Master"},
+                        "Expert", "Master", "Extreme"},
                 curDiff, pos -> {
                     staged[1] = pos;
                     refreshCreate.run();
@@ -588,7 +588,7 @@ void showHelp() {
             + "are free, never checked, never count toward "
             + "winning, but capped at once by board size: "
             + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
-            + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. The Draft "
+            + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3 \u00B7 10\u00D710: 3. The Draft "
             + "button badge and chip show count/limit (this board: "
             + host.draftCountLabel() + "). Removing or clearing a ghost "
             + "frees its slot. Tap Draft again with ghosts showing "
@@ -619,8 +619,9 @@ void showHelp() {
             {"Hard", "+ subsets, no lookahead"},
             {"Expert", "arc consistency / one-step lookahead"},
             {"Master", "deep multi-step contradiction"},
+            {"Extreme", "repeated contradiction, longer chains"},
     };
-    for (int g = 1; g <= 5; g++) {
+    for (int g = 1; g <= 6; g++) {
         LinearLayout row = new LinearLayout(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(host.dp(16), host.dp(3), host.dp(16), host.dp(3));
@@ -753,7 +754,7 @@ void showSettings() {
         // the cap is concurrent only (see DraftLimit).
         helperText(col, "Ghost limit at once by board size: "
                 + "5\u00D75: 1 \u00B7 6\u00D76: 2 \u00B7 7\u00D77: 2 "
-                + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3. "
+                + "\u00B7 8\u00D78: 3 \u00B7 9\u00D79: 3 \u00B7 10\u00D710: 3. "
                 + "This board: " + host.draftCountLabel() + " ghosts. "
                 + "Removing or clearing a ghost frees its slot.");
         subLabel(col, "Double-tap exits Draft");

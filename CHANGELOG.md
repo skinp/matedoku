@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.24 (versionCode 25) — 2026-12-11
+
+10x10 + Extreme tier (owner request). Daily unchanged: 7x7,
+Master weekends only, Extreme-grading daily candidates cap at
+Master so daily boards do not move.
+
+- **10x10 Endless size:** level band 101+, menu chip, draft cap 3,
+  10th region colour (Frappé lavender), records/stats grids gain
+  the 10x10 row.
+- **Extreme grade (6)** above Master: grader needs >=2 deep-
+  contradiction stalls (Master = exactly 1). Menu chip, Help grade
+  list, mauve pill, generation filtering with size-scaled caps
+  (80 / 24 at 9x9 / 16 at 10x10, closest on cap).
+- Par table extended: Extreme column + 10x10 row (DESIGN §9).
+- Stats aggregates + personal bests grids extended to 6x6;
+  legacy 5x5 aggregate encoding still decodes.
+- Records grid Normal/Zen parameter fix (both grids showed the
+  current mode).
+
 ## 1.23 (versionCode 24) — 2026-12-11
 
 Transient-overlay fix (owner feedback). No grade/par/daily change.

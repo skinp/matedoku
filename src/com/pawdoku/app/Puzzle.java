@@ -30,12 +30,14 @@ public final class Puzzle {
     }
 
     // ---- complexity grading -------------------------------------------------
-    // Five technique-based grades (recalibrated v1.4): arc consistency /
-    // one-step lookahead lives at Expert, and deep multi-step
-    // contradiction is reserved for Master alone. Easy..Hard need zero
-    // hypotheticals; Expert needs lookahead but no deep contradiction.
+    // Six technique-based grades: arc consistency / one-step
+    // lookahead lives at Expert; one deep-contradiction stall is
+    // Master; repeated stalls (>=2, longer chains) are Extreme
+    // (v1.24). Easy..Hard need zero hypotheticals.
     public static final int GRADE_EASY = 1, GRADE_MEDIUM = 2, GRADE_HARD = 3,
-            GRADE_EXPERT = 4, GRADE_MASTER = 5;
+            GRADE_EXPERT = 4, GRADE_MASTER = 5, GRADE_EXTREME = 6;
+    /** Contradiction stalls at/above this grade Extreme. */
+    public static final int EXTREME_MIN_STALLS = 2;
     private int grade = 0;          // cached, 0 = not graded yet
     public int gradeGuesses;        // contradiction stalls (Master only)
     public int gradeTier2Elims;     // cells eliminated by pointing/locking
@@ -53,6 +55,7 @@ public final class Puzzle {
             case GRADE_HARD: return "subsets, no lookahead";
             case GRADE_EXPERT: return "arc lookahead";
             case GRADE_MASTER: return "deep contradiction";
+            case GRADE_EXTREME: return "repeated contradiction";
             default: return "";
         }
     }
@@ -64,6 +67,7 @@ public final class Puzzle {
             case GRADE_HARD: return "Hard";
             case GRADE_EXPERT: return "Expert";
             case GRADE_MASTER: return "Master";
+            case GRADE_EXTREME: return "Extreme";
             default: return "?";
         }
     }
@@ -76,12 +80,18 @@ public final class Puzzle {
      *  tier 4 — arc consistency / one-step lookahead ("that square
      *           strangles the green region")
      * If every tier including arc stalls, the board needs deep
-     * multi-step contradiction: that is Master, and only Master.
+     * multi-step contradiction: one stall is Master, repeated
+     * stalls (>= EXTREME_MIN_STALLS) are Extreme.
      * Otherwise the grade is the highest tier the solve required:
      * Easy = 1, Medium = 2, Hard = 3, Expert = 4.
      */
+    // Daily boards cap at Master (v1.24): an Extreme-grade daily
+    // candidate still deals/displays as Master, so Daily boards and
+    // the weekend-Master ramp are unchanged by the Extreme tier.
+    private int gradeCap = GRADE_EXTREME;
+
     public int grade() {
-        if (grade != 0) return grade;
+        if (grade != 0) return Math.min(grade, gradeCap);
         boolean[][] cand = new boolean[n][n];
         for (int r = 0; r < n; r++) java.util.Arrays.fill(cand[r], true);
         int[] placed = new int[n];
@@ -137,12 +147,13 @@ public final class Puzzle {
         // the highest technique tier required (no density cut anymore).
         gradeScore = (gradeTier2Elims + 2.0 * gradeTier3Elims
                 + 3.0 * gradeTier4Elims) / (n * n);
-        if (gradeGuesses >= 1) grade = GRADE_MASTER;
+        if (gradeGuesses >= EXTREME_MIN_STALLS) grade = GRADE_EXTREME;
+        else if (gradeGuesses >= 1) grade = GRADE_MASTER;
         else if (gradeMaxTier <= 1) grade = GRADE_EASY;
         else if (gradeMaxTier == 2) grade = GRADE_MEDIUM;
         else if (gradeMaxTier == 3) grade = GRADE_HARD;
         else grade = GRADE_EXPERT;
-        return grade;
+        return Math.min(grade, gradeCap);
     }
 
     private void applyPlacedEliminations(boolean[][] cand, int[] placed) {
@@ -288,7 +299,8 @@ public final class Puzzle {
         if (level <= 40) return 6;
         if (level <= 60) return 7;
         if (level <= 80) return 8;
-        return 9;
+        if (level <= 100) return 9;
+        return 10;
     }
 
     /** Deterministic per level: retrying a level gives the same board. */
@@ -303,7 +315,7 @@ public final class Puzzle {
      * derived from level+preference+attempt, so retrying the same level with
      * the same preference gives the same board. Changing preference deals a
      * different board for that level (documented in the UI help text).
-     * pref: 0 = Any (identical to forLevel), else GRADE_EASY..GRADE_MASTER.
+     * pref: 0 = Any (identical to forLevel), else GRADE_EASY..GRADE_EXTREME.
      * Generate-and-test with an attempt cap; on cap, the closest grade wins.
      * Caps scale with grade rarity under the v1.4 recalibration
      * (Easy/Medium rare; Hard subsets-only; Expert arc; Master stall).
@@ -311,15 +323,20 @@ public final class Puzzle {
     public static Puzzle forLevel(int level, int pref) {
         // Out-of-range preference means Any (same rule MainActivity
         // applies to the persisted diffPref on startup).
-        if (pref < 0 || pref > GRADE_MASTER) pref = 0;
+        if (pref < 0 || pref > GRADE_EXTREME) pref = 0;
         if (pref == 0) return forLevel(level);
         int n = sizeForLevel(level);
         // Measured v1.4 distribution (200/size, 120 at 9x9): Expert is
         // the majority grade (~45-65%), Master 20-37%, Hard subsets-only
         // is rare (~4-8%), Medium ~4-11%, Easy ~0-1.5%.
+        // Extreme (>=2 stalls) measured v1.24: ~1% at 5x5 rising
+        // to ~18% at 10x10, but 10x10 generation is ~0.8s/board,
+        // so its cap is small; closest grade wins on cap.
         final int CAP = pref == GRADE_EASY ? 150
                 : pref == GRADE_MEDIUM ? 80
-                : pref == GRADE_HARD ? 100 : 40;
+                : pref == GRADE_HARD ? 100
+                : pref == GRADE_EXTREME ? (n >= 10 ? 16 : n >= 9 ? 24 : 80)
+                : 40;
         Puzzle best = null;
         int bestDist = Integer.MAX_VALUE;
         for (int attempt = 0; attempt < CAP; attempt++) {
@@ -333,21 +350,22 @@ public final class Puzzle {
         return best; // closest match; cap keeps worst case bounded
     }
 
-    // CONVERGED PAR SPEC (both apps, v1.4 parity): seconds,
-    // rows n=5..9, cols Easy/Medium/Hard/Expert/Master; monotone in
-    // both size and grade, Master gets the most time.
+    // Par spec: seconds, rows n=5..10, cols
+    // Easy/Medium/Hard/Expert/Master/Extreme (v1.24 extends the
+    // v1.4 table); monotone in both size and grade.
     private static final int[][] PAR_SECONDS = {
-            {90, 105, 120, 150, 180},
-            {120, 150, 180, 225, 270},
-            {180, 225, 270, 330, 405},
-            {240, 300, 375, 465, 570},
-            {300, 390, 480, 600, 825},
+            {90, 105, 120, 150, 180, 225},
+            {120, 150, 180, 225, 270, 330},
+            {180, 225, 270, 330, 405, 495},
+            {240, 300, 375, 465, 570, 690},
+            {300, 390, 480, 600, 825, 990},
+            {375, 480, 600, 750, 990, 1200},
     };
 
     /** Par time in seconds for a board of this size and grade. */
     public static int parSeconds(int n, int grade) {
-        int i = Math.max(0, Math.min(4, n - 5));
-        int j = Math.max(0, Math.min(4, grade - 1));
+        int i = Math.max(0, Math.min(5, n - 5));
+        int j = Math.max(0, Math.min(5, grade - 1));
         return PAR_SECONDS[i][j];
     }
 
@@ -503,6 +521,7 @@ public final class Puzzle {
         int weekday = dailyWeekday(dateInt);
         if (algo != DAILY_ALGO_RAMP) {
             Puzzle p = generate(7, new Random(dailySeed(dateInt)));
+            p.gradeCap = GRADE_MASTER;
             return new DailyBoard(p, DAILY_ALGO_LEGACY, weekday, 1);
         }
         int[] target = DAILY_TARGET[weekday];
@@ -511,6 +530,7 @@ public final class Puzzle {
         Puzzle last = null;
         for (int k = 0; k < DAILY_MAX_ATTEMPTS; k++) {
             Puzzle p = generate(7, new Random(dailySeed(dateInt, k)));
+            p.gradeCap = GRADE_MASTER; // Daily never Extreme (v1.24)
             last = p;
             int g = p.grade();
             if (firstCapOk == null && dailyCapOk(weekday, g))

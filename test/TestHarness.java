@@ -83,7 +83,7 @@ public class TestHarness {
         // no deep contradiction; Master = deep contradiction (stall).
         for (int n = 5; n <= 9; n++) {
             int trials = 120;
-            int[] g = new int[6];
+            int[] g = new int[7];
             for (int i = 0; i < trials; i++) {
                 Puzzle p = Puzzle.generate(n, new Random(777000L + n * 10000L + i));
                 int gr = p.grade();
@@ -91,8 +91,11 @@ public class TestHarness {
                 if (gr < Puzzle.GRADE_MASTER && p.gradeGuesses != 0) {
                     System.out.println("FAIL contradiction below Master n=" + n); failures++;
                 }
-                if (gr == Puzzle.GRADE_MASTER && p.gradeGuesses < 1) {
-                    System.out.println("FAIL Master without contradiction n=" + n); failures++;
+                if (gr == Puzzle.GRADE_MASTER && p.gradeGuesses != 1) {
+                    System.out.println("FAIL Master guesses!=1 n=" + n); failures++;
+                }
+                if (gr == Puzzle.GRADE_EXTREME && p.gradeGuesses < 2) {
+                    System.out.println("FAIL Extreme guesses<2 n=" + n); failures++;
                 }
                 if (gr == Puzzle.GRADE_EASY && p.gradeMaxTier != 1) {
                     System.out.println("FAIL Easy used tier>1 n=" + n); failures++;
@@ -112,18 +115,18 @@ public class TestHarness {
                     System.out.println("FAIL arc below Expert n=" + n); failures++;
                 }
             }
-            System.out.printf("grade dist n=%d: Easy=%d Medium=%d Hard=%d Expert=%d Master=%d (of %d)%n",
-                    n, g[1], g[2], g[3], g[4], g[5], trials);
+            System.out.printf("grade dist n=%d: Easy=%d Medium=%d Hard=%d Expert=%d Master=%d Extreme=%d (of %d)%n",
+                    n, g[1], g[2], g[3], g[4], g[5], g[6], trials);
             // Easy/Medium naturally rare; Expert and Master must occur at
             // every size (Hard subsets-only may be rare at some sizes).
-            if (g[4] == 0 || g[5] == 0) {
+            if (g[4] == 0 || g[5] + g[6] == 0) {
                 System.out.println("FAIL common grade missing at n=" + n); failures++;
             }
         }
         // difficulty targeting: accuracy + timing, incl. worst case Hard 9x9
         // (level 81+ is 9x9; level 41 is 7x7; level 1 is 5x5)
         int[][] targetCases = {{1, 1}, {1, 5}, {41, 2}, {41, 4}, {41, 5},
-                {81, 3}, {81, 4}, {81, 5}, {200, 5}};
+                {81, 3}, {81, 4}, {81, 5}, {90, 5}, {101, 6}};
         for (int[] tc : targetCases) {
             int level = tc[0], pref = tc[1], reps = 5, hits = 0;
             long[] times = new long[reps];
@@ -142,7 +145,7 @@ public class TestHarness {
                     times[reps / 2] / 1e6, times[reps - 1] / 1e6);
         }
         // determinism per (level, preference); Any == legacy forLevel
-        for (int pref = 0; pref <= 5; pref++) {
+        for (int pref = 0; pref <= 6; pref++) {
             Puzzle a = Puzzle.forLevel(41, pref), b = Puzzle.forLevel(41, pref);
             if (!Arrays.deepEquals(a.region, b.region)) {
                 System.out.println("FAIL pref determinism pref=" + pref); failures++;
@@ -156,13 +159,13 @@ public class TestHarness {
                 || Puzzle.parSeconds(7, 2) != 225 || Puzzle.parSeconds(9, 3) != 480) {
             System.out.println("FAIL par endpoints"); failures++;
         }
-        for (int n = 5; n <= 9; n++)
-            for (int g = 1; g < 5; g++)
+        for (int n = 5; n <= 10; n++)
+            for (int g = 1; g < 6; g++)
                 if (Puzzle.parSeconds(n, g) >= Puzzle.parSeconds(n, g + 1)) {
                     System.out.println("FAIL par not monotone in grade"); failures++;
                 }
-        for (int g = 1; g <= 5; g++)
-            for (int n = 5; n < 9; n++)
+        for (int g = 1; g <= 6; g++)
+            for (int n = 5; n < 10; n++)
                 if (Puzzle.parSeconds(n, g) >= Puzzle.parSeconds(n + 1, g)) {
                     System.out.println("FAIL par not monotone in size"); failures++;
                 }
@@ -883,9 +886,9 @@ public class TestHarness {
             // size bands + par clamping + invalid preference = Any
             if (Puzzle.sizeForLevel(0) != 5 || Puzzle.sizeForLevel(20) != 5
                     || Puzzle.sizeForLevel(21) != 6 || Puzzle.sizeForLevel(81) != 9
-                    || Puzzle.sizeForLevel(10000) != 9
+                    || Puzzle.sizeForLevel(10000) != 10
                     || Puzzle.parSeconds(1, 0) != Puzzle.parSeconds(5, 1)
-                    || Puzzle.parSeconds(99, 99) != Puzzle.parSeconds(9, 5)) {
+                    || Puzzle.parSeconds(99, 99) != Puzzle.parSeconds(10, 6)) {
                 System.out.println("FAIL size/par clamping"); failures++;
             }
             if (!Arrays.deepEquals(Puzzle.forLevel(41, 99).region,
@@ -2264,6 +2267,55 @@ public class TestHarness {
                     || OverlayPolicy.bannerTapClearsAll(true, false, 0)
                     || OverlayPolicy.bannerTapClearsAll(false, true, 1)) { System.out.println("FAIL overlay banner tap"); failures++; }
             System.out.println("overlay policy tests done");
+        }
+
+        // 10x10 + Extreme (v1.24)
+        {
+            if (Puzzle.sizeForLevel(100) != 9 || Puzzle.sizeForLevel(101) != 10
+                    || UiSpec.firstLevelForSize(10) != 101) { System.out.println("FAIL 10x10 band"); failures++; }
+            if (DraftLimit.limitForSize(10) != 3) { System.out.println("FAIL draft cap 10"); failures++; }
+            if (Puzzle.parSeconds(10, Puzzle.GRADE_EXTREME) != 1200
+                    || Puzzle.parSeconds(5, Puzzle.GRADE_EXTREME) != 225
+                    || Puzzle.parSeconds(10, Puzzle.GRADE_EASY) != 375) { System.out.println("FAIL par extreme"); failures++; }
+            if (!"Extreme".equals(Puzzle.gradeName(6))
+                    || !"EXTREME".equals(UiSpec.gradeShort(6))) { System.out.println("FAIL extreme name"); failures++; }
+            // threshold: guesses>=2 Extreme, ==1 Master (sample 8x8)
+            boolean sawMaster = false, sawExtreme = false;
+            for (int i = 0; i < 120 && !(sawMaster && sawExtreme); i++) {
+                Puzzle p = Puzzle.generate(8, new Random(424242L + i));
+                int g = p.grade();
+                if (p.gradeGuesses >= 2 && g != Puzzle.GRADE_EXTREME) { System.out.println("FAIL extreme threshold"); failures++; }
+                if (p.gradeGuesses == 1 && g != Puzzle.GRADE_MASTER) { System.out.println("FAIL master threshold"); failures++; }
+                if (g == Puzzle.GRADE_MASTER) sawMaster = true;
+                if (g == Puzzle.GRADE_EXTREME) sawExtreme = true;
+            }
+            if (!sawExtreme) { System.out.println("FAIL no extreme sampled"); failures++; }
+            // 10x10 board valid + unique
+            Puzzle big = Puzzle.generate(10, new Random(777L));
+            int[] found = new int[10];
+            if (Puzzle.countSolutions(10, big.region, 2, found) != 1
+                    || !big.solutionValid()) { System.out.println("FAIL 10x10 board"); failures++; }
+            // records/stats include 10x10 Extreme; legacy stats decode
+            PersonalBests pb = new PersonalBests();
+            PersonalBests.Outcome o = pb.applySolve(10, 6, false, 600000, 1000, true, 0, 0, 0, false);
+            if (!o.isRecord() || pb.get(10, 6, false) == null
+                    || PersonalBests.decode(pb.encode()).get(10, 6, false) == null) { System.out.println("FAIL pb 10 extreme"); failures++; }
+            Stats.Aggregates agg = new Stats.Aggregates();
+            String legacy = agg.encode();
+            // rebuild a legacy 17-field encoding from a fresh aggregate
+            String[] parts = legacy.split(";");
+            StringBuilder lb = new StringBuilder();
+            for (int i = 0; i < 12; i++) { if (i > 0) lb.append(';'); lb.append(parts[i]); } // 0..11 = header+overall+grades1-5
+            for (int i = 13; i < 18; i++) lb.append(';').append(parts[i]);
+            // parts: 0-5 header, 6 overall, 7-12 grades, 13-18 sizes;
+            // legacy = header+overall+grades1-5+sizes5 (17 fields)
+            if (Stats.Aggregates.decode(lb.toString()) == null
+                    || Stats.Aggregates.decode(legacy).byGrade.length != 7
+                    || Stats.Aggregates.decode(legacy).bySize.length != 6) { System.out.println("FAIL stats legacy decode"); failures++; }
+            // daily never Extreme
+            Puzzle daily = Puzzle.forDaily(20261220, Puzzle.DAILY_ALGO_RAMP);
+            if (daily.n != 7 || daily.grade() > Puzzle.GRADE_MASTER) { System.out.println("FAIL daily cap"); failures++; }
+            System.out.println("10x10/extreme tests done");
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

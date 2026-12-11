@@ -229,8 +229,8 @@ public final class GameState {
                 g.attempt.autofinished = parseBool(a[7]);
             if (v5 || v6 || v7) g.attempt.zenUsed = parseBool(a[8]);
             if (v7) g.attempt.matePlaced = parseBool(a[9]);
-            if (g.n < 5 || g.n > 9 || g.hearts < 0 || g.hearts > 3
-                    || g.diffPref < 0 || g.diffPref > 5) return null;
+            if (g.n < 5 || g.n > 10 || g.hearts < 0 || g.hearts > 3
+                    || g.diffPref < 0 || g.diffPref > 6) return null;
             if (!v1) g.doubleTapDraftExit = parseBool(f[23]);
             if ((v4 || v5 || v6 || v7) && !decodeLadder(g, f[24]))
                 return null;
