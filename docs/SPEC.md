@@ -1,15 +1,17 @@
 # Matedoku — Shared Specification
 
-> **Superseded:** [DESIGN.md](../DESIGN.md) is now the canonical design
-> document and single source of truth (2026-12-11). It incorporates
-> this spec plus the later same-day owner decisions this draft does
-> not reflect — notably the Daily grade ramp (Master weekends only,
-> weekday cap Expert, from 2026-12-14), personal bests, and draft
-> double-tap exit-only. Where this document and DESIGN.md disagree,
-> DESIGN.md wins. This file is kept for history until it is retired
-> or regenerated from DESIGN.md.
+> **Superseded — historical draft, do not implement from this file:**
+> [DESIGN.md](../DESIGN.md) is the canonical design document and single
+> source of truth (2026-12-11), and this repo's code is at **v1.18**.
+> This draft encodes the v1.16 semantics and does not reflect the later
+> same-day owner decisions now in DESIGN.md and the code — notably the
+> Daily grade ramp (Master weekends only, weekday cap Expert, from
+> 2026-12-14; §§1, 2, 10 below are stale on this), personal bests
+> (§11), and draft double-tap exit-only (§6, corrected below). Where
+> this document and DESIGN.md disagree, DESIGN.md wins. This file is
+> kept for history until it is retired or regenerated from DESIGN.md.
 
-**Status:** Draft 0.6 — target spec for Android + web parity (2026-12-11, updated for Android v1.16)
+**Status:** Draft 0.6 — historical (2026-12-11, updated for Android v1.16; superseded by DESIGN.md, repo code now v1.18)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
 **Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
@@ -266,11 +268,13 @@ Draft mode lets the player sketch hypothetical placements before committing.
   whether Draft is on or off, and the info-bar chip reads **`DRAFT
   count/limit`** while Draft is on. Screen-reader labels announce the
   count and limit.
-- **Double-tap exits Draft**, controlled by a separate Settings toggle
-  ("Double-tap exits Draft"), **default on**. Double-tapping a ghost cell
-  commits that ghost under the normal placement rules and exits Draft;
-  double-tapping elsewhere just exits Draft with no mark left behind.
-  With the toggle off, double-taps behave as two ordinary draft taps.
+- **Double-tap exits Draft and clears ghosts — it never commits**
+  (Android v1.18, superseding this draft's original commit-a-ghost
+  rule), controlled by a separate Settings toggle ("Double-tap exits
+  Draft"), **default on**. Double-tapping anywhere in Draft — on a
+  ghost or elsewhere — exits Draft and clears every ghost; no Mate is
+  placed and no heart can cost. With the toggle off, double-taps behave
+  as two ordinary draft taps.
 
 ## 7. Auto-X and manual X
 

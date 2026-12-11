@@ -13,8 +13,10 @@ streaks, and stats never leave your phone.
 ## Features
 
 - **Daily board** — one 7×7 board per day, the same for everyone, seeded
-  deterministically from the date. The Daily is fixed at 7×7 every day —
-  no weekly size/difficulty ramp. Once solved it locks for the day: view
+  deterministically from the date. The Daily is fixed at 7×7 every day,
+  but its grade ramps through the week (from 2026-12-14): gentler
+  Mon–Tue, harder Wed–Fri (Expert at most), and **Master only on
+  Sat–Sun**, Sunday hardest. Once solved it locks for the day: view
   your result and share it, no replay.
 - **Endless mode** — 5×5 to 9×9 boards generated on demand, with an
   optional difficulty preference.
@@ -41,8 +43,9 @@ streaks, and stats never leave your phone.
   2, 8×8/9×9: 3; removing or clearing a ghost frees its slot). The Draft
   button badge and DRAFT chip show the live count/limit, tapping Draft
   again with ghosts showing clears them and stays in Draft (tap again
-  with none to exit), and a double-tap exits it (Settings toggle, default
-  on).
+  with none to exit). Double-tapping anywhere in Draft exits Draft and
+  clears every ghost — it never commits a ghost as a Mate and never
+  costs a heart (Settings toggle, default on).
 - **Auto-X** — cells eliminated by a placed Mate are marked automatically;
   manual X marks can be painted and erased by dragging.
 - **Full-state restore** — Daily and Endless each keep their own saved
@@ -50,6 +53,13 @@ streaks, and stats never leave your phone.
   timer, and undo history are exactly where you left them.
 - **Stats** — solves, clean solves, streaks, mastery by grade, time vs par,
   and a per-board history, all stored on-device.
+- **Personal bests** — your fastest solve for each board size × grade,
+  Daily and Endless together, with **Normal and Zen records kept
+  separate** (a board Zen touched at any point counts as Zen).
+  Assisted and Finish-it solves count, badged assisted/autofinished;
+  a record is badged clean only for a clean, never-restarted solve.
+  Matching your best to the second ties it — the earlier record stands.
+  The full grids live in Stats → Records.
 - **Keep screen awake** — the screen won't dim while Matedoku is in front,
   however long you think (Settings → Keep screen awake, on by default;
   turn it off to use your normal system screen timeout). Implemented with
@@ -63,8 +73,9 @@ streaks, and stats never leave your phone.
 
 ## How to play
 
-1. Tap a cell to cycle it: empty → X (eliminated) → Mate. Drag across cells
-   to paint X marks, or start a drag on an X to erase them.
+1. Tap a cell to toggle an X (eliminated) mark. **Double-tap** (or
+   long-press) a cell to place/remove a Mate. Drag across cells to paint
+   X marks, or start a drag on an X to erase them.
 2. Place exactly one Mate per **row**, per **column**, and per **colour
    region**.
 3. No two Mates may **touch** — including diagonally.
@@ -177,12 +188,13 @@ the APK signature and prints its badging and (empty) permission list.
 
 Runs the JVM test harness (`test/TestHarness.java`) against the pure-Java
 game logic — generation uniqueness and region contiguity, grading
-invariants, par table, daily determinism, hearts, hint-ladder budget/
-escalation and deduction soundness, Finish-it forced-endgame detection
-and autofinished stats, drag paint/erase, undo, timer, stats, daily
-lock/streak rules, draft ghost limits and reclick rule,
-keep-screen-awake decision, and full-state save/restore (including
-legacy-save migration).
+invariants, par table, daily determinism and grade-ramp golden vectors,
+hearts, hint-ladder budget/escalation and deduction soundness, Finish-it
+forced-endgame detection and autofinished stats, personal-bests record
+rules and backfill, drag paint/erase, double-tap draft exit-only, undo,
+timer, stats, daily lock/streak rules, draft ghost limits and reclick
+rule, keep-screen-awake decision, and full-state save/restore
+(including legacy-save migration).
 No Android SDK needed, just JDK 21. The full run takes a few minutes
 (generation/grading sweeps).
 
@@ -209,9 +221,10 @@ AndroidManifest.xml          package com.pawdoku.app, minSdk 24, targetSdk 34
 build.sh / test.sh           manual build + JVM test harness (no Gradle)
 src/com/pawdoku/app/         app source (plain Java)
   MainActivity.java          UI: board, sheets, icons (the big one)
-  Puzzle.java                generation, grading, par, daily seeding
+  Puzzle.java                generation, grading, par, daily seeding + grade ramp
   GameState.java             dual-slot save/restore, daily lock + streaks
   Stats.java                 per-board log + aggregates
+  PersonalBests.java         records: size × grade × Normal/Zen grids
   GameTimer.java             par timer (engagement-aware)
   Eliminations.java          auto-X derivation, cell states
   HintPolicy.java            hint budget decision rules (3 ladders/attempt)
@@ -219,14 +232,16 @@ src/com/pawdoku/app/         app source (plain Java)
   AutoFinish.java            Finish it forced-endgame detection
   AttemptTracker.java        attempt counters, clean/autofinished rules
   UndoStack.java             undo snapshots
-  DragStroke.java            drag paint/erase strokes
+  DragStroke.java            drag paint/erase strokes, double-tap draft exit
   DraftLimit.java            concurrent draft ghost cap + reclick rule
   ScreenAwake.java           keep-screen-awake decision (default on)
   UiSpec.java                responsive layout math
 res/                         launcher icons + Mate piece artwork
 test/TestHarness.java        JVM tests for the pure-Java logic
 tools/IconGen.java           regenerates the launcher icons
+tools/DailyVectors.java      prints daily golden vectors + ramp sweep
 DESIGN.md                    canonical design document (rules, algorithms, UI)
+DAILY-SPEC.md                portable daily-seeding spec + golden vectors
 docs/SPEC.md                 earlier shared specification (superseded by DESIGN.md)
 docs/RELEASING.md            release keystore + GitHub release process
 docs/CODE-REVIEW-2026-12-11.md  summarized code-review notes (v1.11, v1.12 note)

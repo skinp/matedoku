@@ -7,15 +7,13 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android. The public repo code is at
-v1.16; the owner's Android working tree is at **v1.18** and already
-contains the personal-bests (v1.17) and daily grade-ramp / draft
-double-tap (v1.18) behaviour specified here. Those two features are
-therefore **exact, not provisional** — the tables and algorithms below
-are transcribed from that source — but they are not yet in this repo's
-`src/` tree. Until the v1.17/v1.18 code is imported, this document is
-ahead of the repo code for §§4.2, 6.4, and 11, and that gap is tracked
-in §19.
+**Reference implementation:** Android, **v1.18** (versionCode 19) in
+this repo's `src/` tree — including personal bests (v1.17, §11.3) and
+the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
+13.3). The tables and algorithms below are transcribed from that
+source and are **exact, not provisional**. `DAILY-SPEC.md` carries the
+portable daily-seeding spec and golden vectors (§13.5) alongside this
+document.
 
 The key words **must**, **must not**, **should**, and **may** are
 normative. Anything not listed as a platform allowance (§17.3) must
@@ -633,9 +631,7 @@ Outside Draft mode:
   starting cell once movement to a different cell begins, then to
   each cell entered. A stroke never bakes auto-X into manual state
   (auto-X cells crossed stay derived), never touches Mates/red
-  X/ghosts, and is **one undo step** for the whole stroke. (Note:
-  the Android README's older "tap cycles empty → X → Mate" summary is
-  stale; the gesture set above is the implemented behaviour.)
+  X/ghosts, and is **one undo step** for the whole stroke.
 
 In Draft mode, taps toggle ghosts (§6.3); drags and long-presses on
 the board do nothing; double-tap follows §6.3. While manually paused,
@@ -1711,45 +1707,35 @@ web leaderboard is opt-in, aggregates only.
 
 Tracked convergence work. Target behaviour is always this document.
 
-1. **Repo code behind design (v1.17/v1.18 not imported).** This
-   repo's `src/` is v1.16. Personal bests (§11.3), the daily grade
-   ramp (§§4.2, 13.3), and draft double-tap exit-only (§6.3) are
-   implemented in the owner's Android working tree (v1.18) and
-   specified exactly here, but the code, changelog, README feature
-   list, and `docs/SPEC.md` in this repo do not yet reflect them.
-   Import v1.17/v1.18 and refresh those docs; `docs/SPEC.md` should
-   then be retired or regenerated from this document.
-2. **Web Daily board differs.** Web seeds the daily with
+1. **Web Daily board differs.** Web seeds the daily with
    `hashSeed('matedoku-daily-YYYY-MM-DD')` + mulberry32, producing a
    different board from Android/iOS for the same date. Converge web
    to §13 (splitmix64 + exact Java `Random` port + identical
    generation/grading order + ramp + dealt-under marker), gated by
    §13.5 vectors.
-3. **Web par differs.** Web computes par by formula
+2. **Web par differs.** Web computes par by formula
    (`round15(base[size] * mult[grade])`, base 5:90, 6:135, 7:180,
    8:250, 9:330; multipliers 1 / 1.3 / 1.65 / 2.05 / 2.5 — e.g.
    7×7 Expert 6:15 vs spec 5:30). Replace with the §9 table.
-4. **Web grade distribution differs** (Master rarer). Reconcile
+3. **Web grade distribution differs** (Master rarer). Reconcile
    grader/generator (§12) so the same board grades the same;
    verify with a shared corpus.
-5. **Web hearts/hints/Finish-it/records parity.** Web must converge
+4. **Web hearts/hints/Finish-it/records parity.** Web must converge
    to §§5–6, 11.3: hints never cost hearts, 3-ladder budget (Zen
    unlimited), Finish it with autofinished-never-clean, personal
    bests grids, draft caps + reclick + double-tap exit-only.
-6. **Web stats parity audit.** Confirm web records the full §11.1
+5. **Web stats parity audit.** Confirm web records the full §11.1
    field set (incl. drafts/strikes/restarts/clean/autofinished/zen)
    and that personal reset preserves settings, in-progress board,
    and level progress exactly as §11.5 requires.
-7. **Golden vectors in CI.** §13.5 vectors exist (from the v1.18
-   Android tree); assert them in every platform's test suite,
-   including a checked-in vectors file if platforms need one.
-8. **README gesture summary stale.** "Tap a cell to cycle it: empty
-   → X → Mate" does not match §7.2. Fix on the v1.17/v1.18 import.
-9. **Colour-blind region distinction** (§17.2) — unspecified;
+6. **Golden vectors in CI (other platforms).** §13.5 vectors are
+   checked in (`DAILY-SPEC.md`) and asserted by the Android harness;
+   assert them in every other platform's test suite too.
+7. **Colour-blind region distinction** (§17.2) — unspecified;
    consider pattern/letter overlay as a future accessibility
    enhancement. Needs an owner decision; must not alter board
    identity or Daily parity.
-10. **iOS app not yet built.** This document is its specification;
+8. **iOS app not yet built.** This document is its specification;
     §16 choices (deployment target, widget scope) to be recorded
     when built. Game Center/iCloud remain out of scope (§16).
 
