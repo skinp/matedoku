@@ -58,7 +58,7 @@ public final class UndoStack {
     }
 
     /**
-     * A spent hint heart is not refundable by undoing an earlier
+     * A spent heart is not refundable by undoing an earlier
      * move: cap every snapshot's hearts at the current total.
      */
     public void capHearts(int maxHearts) {

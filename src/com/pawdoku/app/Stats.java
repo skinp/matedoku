@@ -13,7 +13,9 @@ import java.util.List;
  *
  * Definitions:
  *  - clean solve: solved with no hearts lost, no hints, no mistakes
- *    (mistakes only differ from hearts lost in Zen mode).
+ *    (mistakes only differ from hearts lost in Zen mode), and not
+ *    autofinished (v1.15 "Finish it" placed the last forced Mates;
+ *    the solve counts everywhere else, just never as clean).
  *  - solve streak: consecutive solved attempts; an abandoned board
  *    breaks it, a restarted attempt (same board retried) leaves it be.
  *  - solve rate: solved / all recorded attempts in the bucket.
@@ -50,6 +52,13 @@ public class Stats {
                 : r == RESULT_RESTARTED ? "↻ Restarted" : "🏳 Abandoned";
     }
 
+    /** History-row label for a record, marking autofinished solves. */
+    public static String resultLabel(Record r) {
+        return resultLabel(r.result)
+                + (r.result == RESULT_SOLVED && r.autofinished
+                        ? " · autofinished" : "");
+    }
+
     public static class Record {
         public long timestamp;
         public String mode;       // "endless" (daily reserved)
@@ -65,6 +74,7 @@ public class Stats {
         public int strikes;       // wrong placements + timeout strikes
         public int restarts;      // prior restarts of this same board
         public boolean clean;
+        public boolean autofinished; // v1.15 Finish it; never clean
 
         public Record() { }
 
@@ -72,25 +82,40 @@ public class Stats {
                       int result, long timeMs, long parMs, int heartsLost,
                       int hintsSpent, int draftsUsed, int strikes,
                       int restarts, boolean clean) {
+            this(ts, mode, level, size, grade, result, timeMs, parMs,
+                    heartsLost, hintsSpent, draftsUsed, strikes,
+                    restarts, clean, false);
+        }
+
+        public Record(long ts, String mode, int level, int size, int grade,
+                      int result, long timeMs, long parMs, int heartsLost,
+                      int hintsSpent, int draftsUsed, int strikes,
+                      int restarts, boolean clean, boolean autofinished) {
             this.timestamp = ts; this.mode = mode; this.level = level;
             this.size = size; this.grade = grade; this.result = result;
             this.timeMs = timeMs; this.parMs = parMs;
             this.heartsLost = heartsLost; this.hintsSpent = hintsSpent;
             this.draftsUsed = draftsUsed; this.strikes = strikes;
-            this.restarts = restarts; this.clean = clean;
+            this.restarts = restarts;
+            this.autofinished = autofinished;
+            // Autofinished is never clean, whatever the caller said.
+            this.clean = clean && !autofinished;
         }
 
         String encode() {
             return timestamp + "," + mode + "," + level + "," + size + ","
                     + grade + "," + result + "," + timeMs + "," + parMs + ","
                     + heartsLost + "," + hintsSpent + "," + draftsUsed + ","
-                    + strikes + "," + restarts + "," + (clean ? 1 : 0);
+                    + strikes + "," + restarts + "," + (clean ? 1 : 0)
+                    + "," + (autofinished ? 1 : 0);
         }
 
         static Record decode(String line) {
             try {
                 String[] f = line.split(",");
-                if (f.length != 14) return null;
+                // 14 fields pre-v1.15 (autofinished defaults false),
+                // 15 from v1.15 on.
+                if (f.length != 14 && f.length != 15) return null;
                 Record r = new Record();
                 r.timestamp = Long.parseLong(f[0]);
                 r.mode = f[1];
@@ -105,7 +130,8 @@ public class Stats {
                 r.draftsUsed = Integer.parseInt(f[10]);
                 r.strikes = Integer.parseInt(f[11]);
                 r.restarts = Integer.parseInt(f[12]);
-                r.clean = "1".equals(f[13]);
+                r.autofinished = f.length == 15 && "1".equals(f[14]);
+                r.clean = "1".equals(f[13]) && !r.autofinished;
                 return r;
             } catch (Exception e) {
                 return null;
@@ -116,6 +142,7 @@ public class Stats {
     /** Per-bucket counters (one per grade, one per size, one overall). */
     public static class Bucket {
         public int attempts, solved, clean, restarted, abandoned;
+        public int autofinished; // solved via Finish it (subset of solved)
         public int heartsLost, hints, drafts, strikes;
         public long totalTimeMs;        // solved attempts
         public double timeParRatioSum;  // solved attempts with par > 0
@@ -123,6 +150,7 @@ public class Stats {
 
         void reset() {
             attempts = solved = clean = restarted = abandoned = 0;
+            autofinished = 0;
             heartsLost = hints = drafts = strikes = 0;
             totalTimeMs = 0;
             timeParRatioSum = 0;
@@ -137,7 +165,8 @@ public class Stats {
             strikes += r.strikes;
             if (r.result == RESULT_SOLVED) {
                 solved++;
-                if (r.clean) clean++;
+                if (r.autofinished) autofinished++;
+                if (r.clean && !r.autofinished) clean++;
                 totalTimeMs += r.timeMs;
                 if (r.parMs > 0) {
                     timeParRatioSum += (double) r.timeMs / r.parMs;
@@ -165,7 +194,8 @@ public class Stats {
             return attempts + "," + solved + "," + clean + "," + restarted
                     + "," + abandoned + "," + heartsLost + "," + hints + ","
                     + drafts + "," + strikes + "," + totalTimeMs + ","
-                    + timeParRatioSum + "," + timeParCount;
+                    + timeParRatioSum + "," + timeParCount
+                    + "," + autofinished;
         }
 
         static Bucket decode(String s) {
@@ -185,6 +215,8 @@ public class Stats {
                 b.totalTimeMs = Long.parseLong(f[9]);
                 b.timeParRatioSum = Double.parseDouble(f[10]);
                 b.timeParCount = Integer.parseInt(f[11]);
+                // 13th field from v1.15; older buckets default 0.
+                if (f.length > 12) b.autofinished = Integer.parseInt(f[12]);
             } catch (Exception ignored) {
                 return new Bucket(); // corrupt: empty, not partial
             }
@@ -217,6 +249,7 @@ public class Stats {
         }
 
         public void add(Record r) {
+            if (r.autofinished) r.clean = false; // never clean
             overall.add(r);
             if (r.grade >= 1 && r.grade <= 5) byGrade[r.grade].add(r);
             if (r.size >= 5 && r.size <= 9) bySize[r.size - 5].add(r);
@@ -309,7 +342,8 @@ public class Stats {
             dst.clean = src.clean; dst.restarted = src.restarted;
             dst.abandoned = src.abandoned; dst.heartsLost = src.heartsLost;
             dst.hints = src.hints; dst.drafts = src.drafts;
-            dst.strikes = src.strikes; dst.totalTimeMs = src.totalTimeMs;
+            dst.strikes = src.strikes; dst.autofinished = src.autofinished;
+            dst.totalTimeMs = src.totalTimeMs;
             dst.timeParRatioSum = src.timeParRatioSum;
             dst.timeParCount = src.timeParCount;
         }

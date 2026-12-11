@@ -16,7 +16,9 @@ import java.util.List;
  *
  * Persisted: mode, level, diffPref, daily date, size, grade, cell
  * state (manual X / Mates / red wrong X / drafts), hearts, active
- * hint target, draft-mode toggle, manual pause, done/solved flags
+ * hint target, hint-ladder state (step/technique/key/highlight
+ * and step-2 masks; the hint budget itself is the attempt hint
+ * counter), draft-mode toggle, manual pause, done/solved flags
  * (daily lock), board restarts, zen/timer-mode/draft settings
  * (allow-draft, double-tap-exits-draft), timer
  * elapsed/remaining/overtime/par, attempt counters + recorded
@@ -27,18 +29,30 @@ import java.util.List;
  * catsPlaced (recounted), timer engaged/last-tick (re-based on
  * resume), dialog depth, generating flag, gesture state, view state.
  *
- * Wire format v2, pipe-separated; cell grids are row-major digit
+ * Wire format v4, pipe-separated; cell grids are row-major digit
  * strings ('0'..'4', Eliminations constants). Corrupt input
  * decodes to null (caller deals a fresh board), never partial.
  * v1 saves (pre-v1.13) still decode: double-tap-exits-draft
- * defaults to on. Legacy boards carrying more ghosts than the
- * v1.13 size cap are trimmed by the caller on restore.
+ * defaults to on. v2 saves (pre-v1.15) still decode: the attempt
+ * tuple has no autofinished flag, which defaults to false.
+ * v3 saves (pre-v1.16) still decode: no hint-ladder field, so
+ * the ladder defaults to none — the caller migrates a legacy
+ * glowing hint (hintR/hintC set) to a revealed ladder and counts
+ * already-used hints toward the v1.16 budget, hearts unchanged.
+ * Legacy boards carrying more ghosts than the v1.13 size cap are
+ * trimmed by the caller on restore.
  */
 public final class GameState {
     public boolean dailyMode;
     public int level, diffPref, dailyDateInt, n, grade;
     public int[][] state;
     public int hearts, hintR = -1, hintC = -1;
+    // v1.16 hint ladder (step 0 = no ladder). Masks are n x n,
+    // null when no ladder is active.
+    public int hintStep, hintTechnique;
+    public int hintTargetR = -1, hintTargetC = -1;
+    public String hintKey;
+    public boolean[][] hintHighlight, hintStep2;
     public boolean draftMode, manualPaused, boardDone, boardSolved;
     public int boardRestarts;
     public boolean zen, draftEnabled;
@@ -76,7 +90,7 @@ public final class GameState {
     /**
      * Manual restart is Endless-only: Daily has no manual restart
      * at all (solved or not). Internal restarts (heart exhaustion,
-     * last-heart hint, hard timer) keep their existing behaviour.
+     * hard timer) keep their existing behaviour.
      */
     public static boolean manualRestartAvailable(boolean dailyMode) {
         return !dailyMode;
@@ -100,7 +114,7 @@ public final class GameState {
 
     public String encode() {
         StringBuilder sb = new StringBuilder();
-        sb.append(2)
+        sb.append(4)
           .append('|').append(dailyMode ? 1 : 0)
           .append('|').append(level)
           .append('|').append(diffPref)
@@ -127,7 +141,9 @@ public final class GameState {
           .append(',').append(attempt.strikes).append(',')
           .append(attempt.mistakes).append(',').append(attempt.actions)
           .append(',').append(attempt.recorded ? 1 : 0)
+          .append(',').append(attempt.autofinished ? 1 : 0)
           .append('|').append(doubleTapDraftExit ? 1 : 0)
+          .append('|').append(encodeLadder())
           .append('|').append(encodeGrid(state))
           .append('|').append(undoEntries.size());
         for (UndoStack.Entry e : undoEntries)
@@ -141,10 +157,15 @@ public final class GameState {
         try {
             String[] f = s.split("\\|", -1);
             boolean v1 = "1".equals(f[0]);
-            if (f.length < 25 || (!v1 && !"2".equals(f[0]))) return null;
-            // v2 inserts doubleTapDraftExit at 23, shifting the
-            // grid/undo fields one place later than v1.
-            int gridField = v1 ? 23 : 24;
+            boolean v3 = "3".equals(f[0]);
+            boolean v4 = "4".equals(f[0]);
+            if (f.length < 25 || (!v1 && !"2".equals(f[0])
+                    && !v3 && !v4))
+                return null;
+            // v2 inserts doubleTapDraftExit at 23 and v4 inserts
+            // the hint-ladder field at 24, shifting the grid/undo
+            // fields later than v1.
+            int gridField = v1 ? 23 : v4 ? 25 : 24;
             GameState g = new GameState();
             g.dailyMode = parseBool(f[1]);
             g.level = Integer.parseInt(f[2]);
@@ -168,7 +189,8 @@ public final class GameState {
             g.overtime = parseBool(f[20]);
             g.parMs = Long.parseLong(f[21]);
             String[] a = f[22].split(",");
-            if (a.length != 7) return null;
+            // v3+ attempt tuple adds autofinished as the 8th value.
+            if (a.length != (v3 || v4 ? 8 : 7)) return null;
             g.attempt.heartsLost = Integer.parseInt(a[0]);
             g.attempt.hints = Integer.parseInt(a[1]);
             g.attempt.drafts = Integer.parseInt(a[2]);
@@ -176,9 +198,11 @@ public final class GameState {
             g.attempt.mistakes = Integer.parseInt(a[4]);
             g.attempt.actions = Integer.parseInt(a[5]);
             g.attempt.recorded = parseBool(a[6]);
+            if (v3 || v4) g.attempt.autofinished = parseBool(a[7]);
             if (g.n < 5 || g.n > 9 || g.hearts < 0 || g.hearts > 3
                     || g.diffPref < 0 || g.diffPref > 5) return null;
             if (!v1) g.doubleTapDraftExit = parseBool(f[23]);
+            if (v4 && !decodeLadder(g, f[24])) return null;
             g.state = decodeGrid(f[gridField], g.n);
             if (g.state == null) return null;
             if (v1) g.doubleTapDraftExit = true; // migration default
@@ -197,6 +221,53 @@ public final class GameState {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Ladder field: step;technique;targetR;targetC;key;hlMask;step2Mask. */
+    private String encodeLadder() {
+        return hintStep + ";" + hintTechnique + ";" + hintTargetR
+                + ";" + hintTargetC + ";"
+                + (hintKey == null ? "" : hintKey) + ";"
+                + encodeMask(hintHighlight, n) + ";"
+                + encodeMask(hintStep2, n);
+    }
+
+    private static String encodeMask(boolean[][] mask, int n) {
+        if (mask == null || mask.length != n) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int r = 0; r < n; r++) {
+            if (mask[r] == null || mask[r].length != n) return "";
+            for (int c = 0; c < n; c++) sb.append(mask[r][c] ? '1' : '0');
+        }
+        return sb.toString();
+    }
+
+    private static boolean decodeLadder(GameState g, String s) {
+        String[] f = s.split(";", -1);
+        if (f.length != 7) return false;
+        g.hintStep = Integer.parseInt(f[0]);
+        g.hintTechnique = Integer.parseInt(f[1]);
+        g.hintTargetR = Integer.parseInt(f[2]);
+        g.hintTargetC = Integer.parseInt(f[3]);
+        g.hintKey = f[4].isEmpty() ? null : f[4];
+        if (g.hintStep < 0 || g.hintStep > 3) return false;
+        if (g.hintStep == 0) return true;
+        g.hintHighlight = decodeMask(f[5], g.n);
+        g.hintStep2 = decodeMask(f[6], g.n);
+        return g.hintHighlight != null && g.hintStep2 != null
+                && g.hintTargetR >= 0 && g.hintTargetR < g.n
+                && g.hintTargetC >= 0 && g.hintTargetC < g.n;
+    }
+
+    private static boolean[][] decodeMask(String s, int n) {
+        if (s.length() != n * n) return null;
+        boolean[][] mask = new boolean[n][n];
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch != '0' && ch != '1') return null;
+            mask[i / n][i % n] = ch == '1';
+        }
+        return mask;
     }
 
     private static boolean parseBool(String s) {

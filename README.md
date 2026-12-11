@@ -20,9 +20,22 @@ streaks, and stats never leave your phone.
   optional difficulty preference.
 - **Five difficulty grades** based on the hardest reasoning technique a
   board needs (see below), each with a **par time**.
-- **3 hearts** — a wrong placement or a hint costs a heart. Lose all three
+- **3 hearts** — lost only to wrong placements (plus the opt-in
+  "timeout costs a strike" timer mode, if you enable it). Lose all three
   and you retry the same board with hearts refilled; there is no fail-lock.
-- **Zen mode** — no strike pressure, no timer pressure.
+- **Hint ladder** — hints never cost hearts; they have their own budget
+  of **3 ladders per board attempt** (badge shows credits left). One
+  credit buys a whole ladder for one deduction: tap for a **nudge**
+  (technique + highlighted row/column/colour, no answer), again for the
+  forced **eliminations**, again to **reveal** the Mate. Escalating the
+  same deduction is free; a new deduction costs a new credit.
+- **Finish it** — when every remaining Mate is already forced (the only
+  square left in its row, column, and colour given your marks), a Finish
+  it button places them for you, no heart cost. The solve counts, but is
+  marked **autofinished** and is not a clean solve. Settings toggle,
+  on by default.
+- **Zen mode** — no strike pressure, no timer pressure, unlimited hint
+  ladders.
 - **Draft mode** — sketch ghost placements with faint preview eliminations
   before committing, capped by board size (5×5: 1 ghost at once, 6×6/7×7:
   2, 8×8/9×9: 3; removing or clearing a ghost frees its slot). The Draft
@@ -55,8 +68,11 @@ streaks, and stats never leave your phone.
 2. Place exactly one Mate per **row**, per **column**, and per **colour
    region**.
 3. No two Mates may **touch** — including diagonally.
-4. A wrong Mate costs a heart and leaves a red X. Hints (the bulb) reveal a
-   correct cell and also cost a heart. In Zen mode both are free.
+4. A wrong Mate costs a heart and leaves a red X. Hints (the bulb) never
+   cost hearts: you get 3 hint ladders per attempt — nudge, then forced
+   eliminations, then reveal (unlimited in Zen, where wrong Mates are
+   also free). If every remaining Mate becomes forced, Finish it can
+   place them for you (marked autofinished, not a clean solve).
 5. Solve the board before par if you can; the timer only runs while you're
    actually looking at the board.
 
@@ -87,7 +103,8 @@ Par time (seconds) by board size and grade:
 | 9×9 | 300 | 390 | 480 | 600 | 825 |
 
 Timer behaviour is configurable: soft par (overtime just noted), hard limit
-(reaching par restarts the board), or timeout costs a strike.
+(reaching par restarts the board), or timeout costs a strike (the one
+opt-in exception to hearts being lost only to wrong Mates).
 
 ## Install (APK)
 
@@ -159,10 +176,12 @@ the APK signature and prints its badging and (empty) permission list.
 
 Runs the JVM test harness (`test/TestHarness.java`) against the pure-Java
 game logic — generation uniqueness and region contiguity, grading
-invariants, par table, daily determinism, hearts/hints, drag paint/erase,
-undo, timer, stats, daily lock/streak rules, draft ghost limits and
-reclick rule, keep-screen-awake decision, and full-state save/restore
-(including legacy-save migration).
+invariants, par table, daily determinism, hearts, hint-ladder budget/
+escalation and deduction soundness, Finish-it forced-endgame detection
+and autofinished stats, drag paint/erase, undo, timer, stats, daily
+lock/streak rules, draft ghost limits and reclick rule,
+keep-screen-awake decision, and full-state save/restore (including
+legacy-save migration).
 No Android SDK needed, just JDK 21. The full run takes a few minutes
 (generation/grading sweeps).
 
@@ -194,8 +213,10 @@ src/com/pawdoku/app/         app source (plain Java)
   Stats.java                 per-board log + aggregates
   GameTimer.java             par timer (engagement-aware)
   Eliminations.java          auto-X derivation, cell states
-  HintPolicy.java            hint/heart decision rules
-  AttemptTracker.java        attempt counters, clean-solve rules
+  HintPolicy.java            hint budget decision rules (3 ladders/attempt)
+  HintLadder.java            three-step hint deductions (nudge/elim/reveal)
+  AutoFinish.java            Finish it forced-endgame detection
+  AttemptTracker.java        attempt counters, clean/autofinished rules
   UndoStack.java             undo snapshots
   DragStroke.java            drag paint/erase strokes
   DraftLimit.java            concurrent draft ghost cap + reclick rule

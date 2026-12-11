@@ -31,6 +31,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,6 +47,14 @@ import java.util.concurrent.Executors;
  * capped concurrently by board size (v1.13, see DraftLimit).
  * Screen stays awake while playing (v1.14, see ScreenAwake):
  * FLAG_KEEP_SCREEN_ON, Settings toggle default on, no permission.
+ * "Finish it" (v1.15, see AutoFinish): when every remaining Mate
+ * is a forced single, a pill above the action bar places them in
+ * a cascade — no heart cost, but the solve is not clean.
+ * Hint ladder (v1.16, see HintLadder/HintPolicy): 3 ladders per
+ * attempt from a separate hint budget (Zen unlimited), one credit
+ * per nudge -> elimination -> reveal ladder; hints never cost a
+ * heart. Hearts are for wrong Mates (plus the opt-in timer
+ * strike) only.
  * No internet permission, no account.
  */
 public class MainActivity extends Activity {
@@ -83,6 +92,21 @@ public class MainActivity extends Activity {
     private HeartsView heartsView;
     private BubblesView bubblesView;
     private IconView hintButton, draftButton, clearDraftsButton, undoButton;
+    // v1.15 Finish it pill, overlaid above the action bar (see
+    // buildUi) so appearing/disappearing never shifts the board
+    // or the bottom controls.
+    private TextView finishButton;
+    private int insetLeft, insetBottom; // for overlay margins
+    boolean finishEnabled = AutoFinish.DEFAULT_ENABLED;
+    boolean finishing;      // cascade in progress: input locked
+    private int finishToken; // invalidates a superseded cascade
+    // v1.16 hint ladder state (persisted in GameState). hintR/C
+    // remain the step-3 reveal glow only.
+    private TextView hintBanner;
+    int hintStep, hintTechnique;
+    int hintTargetR = -1, hintTargetC = -1;
+    String hintKey;
+    boolean[][] hintHighlight, hintStep2;
     int dialogDepth; // >0 while any sheet/dialog is open (timer paused)
     boolean manualPaused;
     UiSpec.Layout layout;
@@ -166,6 +190,8 @@ public class MainActivity extends Activity {
         doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", true);
         keepScreenAwake = prefs.getBoolean(ScreenAwake.PREF_KEY,
                 ScreenAwake.DEFAULT_ENABLED);
+        finishEnabled = prefs.getBoolean(AutoFinish.PREF_KEY,
+                AutoFinish.DEFAULT_ENABLED);
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         if (!prefs.contains("statsAgg") && completed > 0) {
             // Pre-v1.4 solves: grade/time unknown, kept as a legacy total
@@ -197,6 +223,7 @@ public class MainActivity extends Activity {
                 .putBoolean("draftEnabled", draftEnabled)
                 .putBoolean("doubleTapDraftExit", doubleTapDraftExit)
                 .putBoolean(ScreenAwake.PREF_KEY, keepScreenAwake)
+                .putBoolean(AutoFinish.PREF_KEY, finishEnabled)
                 .apply();
     }
 
@@ -298,8 +325,58 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     dp(layout.bottomBarDp)));
         }
-        setContentView(root);
-        root.requestApplyInsets();
+        // Overlay frame: the Finish it pill floats above the
+        // action bar (portrait: centred in the breathing gap;
+        // landscape: over the rail foot) instead of joining the
+        // bottom row, so its appearance shifts nothing.
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(BG);
+        frame.addView(root, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        finishButton = new TextView(this);
+        finishButton.setText("\u2713  Finish it");
+        finishButton.setTextSize(16);
+        finishButton.setTypeface(Typeface.DEFAULT_BOLD);
+        finishButton.setTextColor(CRUST);
+        finishButton.setGravity(Gravity.CENTER);
+        finishButton.setSingleLine(true);
+        finishButton.setPadding(dp(22), 0, dp(22), 0);
+        finishButton.setBackground(cardBg(BLUE, 0xFFA6C0F5, 26, 0));
+        finishButton.setClickable(true);
+        finishButton.setFocusable(true);
+        finishButton.setElevation(dp(6));
+        finishButton.setVisibility(View.GONE);
+        finishButton.setOnClickListener(v -> finishIt());
+        FrameLayout.LayoutParams finishLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, dp(52));
+        finishLp.gravity = layout.landscape
+                ? Gravity.BOTTOM | Gravity.LEFT
+                : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        frame.addView(finishButton, finishLp);
+        // Hint ladder banner: explanation card above the action
+        // bar (above the Finish pill when both show), so the
+        // step text persists while the highlight is studied.
+        hintBanner = new TextView(this);
+        hintBanner.setTextSize(14);
+        hintBanner.setTextColor(INK);
+        hintBanner.setPadding(dp(14), dp(10), dp(14), dp(10));
+        hintBanner.setBackground(rounded(MANTLE, 14, SURFACE1));
+        hintBanner.setElevation(dp(6));
+        hintBanner.setMaxLines(4);
+        hintBanner.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        bannerLp.gravity = layout.landscape
+                ? Gravity.BOTTOM | Gravity.LEFT
+                : Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        frame.addView(hintBanner, bannerLp);
+        if (hintStep > 0 && !boardDone && !manualPaused)
+            showHintBanner();
+        updateFinishMargins();
+        setContentView(frame);
+        frame.requestApplyInsets();
         updateDraftUi();
         updateStatus();
     }
@@ -322,8 +399,99 @@ public class MainActivity extends Activity {
                 b = Math.max(b, cut.getSafeInsetBottom());
             }
             v.setPadding(l + pad, t + dp(6), r + pad, b + dp(6));
+            insetLeft = l;
+            insetBottom = b;
+            updateFinishMargins();
             return insets;
         });
+    }
+
+    /**
+     * Finish pill sits just above the action bar, inset-aware;
+     * the hint banner sits above it when both are visible.
+     */
+    private void updateFinishMargins() {
+        if (layout == null) return;
+        int base = dp(layout.bottomBarDp + 16) + insetBottom;
+        boolean finishVisible = finishButton != null
+                && finishButton.getVisibility() == View.VISIBLE;
+        if (finishButton != null) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
+                    finishButton.getLayoutParams();
+            if (lp != null) {
+                lp.bottomMargin = base;
+                if (layout.landscape) {
+                    lp.leftMargin = dp(layout.sidePaddingDp + 8)
+                            + insetLeft;
+                    lp.width = dp(Math.max(120, layout.railDp
+                            - 2 * layout.sidePaddingDp - 16));
+                } else {
+                    lp.leftMargin = 0;
+                    lp.width = FrameLayout.LayoutParams.WRAP_CONTENT;
+                }
+                finishButton.setLayoutParams(lp);
+            }
+        }
+        if (hintBanner != null) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
+                    hintBanner.getLayoutParams();
+            if (lp != null) {
+                lp.bottomMargin = base + (finishVisible ? dp(64) : 0);
+                if (layout.landscape) {
+                    lp.leftMargin = dp(layout.sidePaddingDp + 8)
+                            + insetLeft;
+                    lp.width = dp(Math.max(120, layout.railDp
+                            - 2 * layout.sidePaddingDp - 16));
+                } else {
+                    lp.leftMargin = dp(12);
+                    lp.rightMargin = dp(12);
+                    lp.width = dp(layout.boardSideDp);
+                }
+                hintBanner.setLayoutParams(lp);
+            }
+        }
+    }
+
+    /** Show the current ladder step's explanation banner. */
+    private void showHintBanner() {
+        if (hintBanner == null || hintStep <= 0) return;
+        String text = HintLadder.explain(hintTechnique, hintKey,
+                hintStep);
+        if (!zen && hintStep < 3)
+            text += "  Tap Hint again to escalate (free).";
+        hintBanner.setText(text);
+        hintBanner.setContentDescription(text);
+        hintBanner.setVisibility(View.VISIBLE);
+        updateFinishMargins();
+    }
+
+    private void hideHintBanner() {
+        if (hintBanner != null
+                && hintBanner.getVisibility() == View.VISIBLE) {
+            hintBanner.setVisibility(View.GONE);
+            updateFinishMargins();
+        }
+    }
+
+    /** Drop ladder visuals/banner, keep the paid ladder identity
+     *  so the next Hint tap on the same deduction escalates free. */
+    private void clearHintVisuals() {
+        hintHighlight = null;
+        hintStep2 = null;
+        if (hintStep < 3) hintR = hintC = -1;
+        hideHintBanner();
+    }
+
+    /** Forget the ladder entirely (new board/attempt, solved). */
+    private void clearHintLadder() {
+        hintStep = 0;
+        hintTechnique = 0;
+        hintTargetR = hintTargetC = -1;
+        hintKey = null;
+        hintHighlight = null;
+        hintStep2 = null;
+        hintR = hintC = -1;
+        hideHintBanner();
     }
 
     /** Weighted vertical spacer; weight carries the intended dp gap. */
@@ -508,10 +676,16 @@ public class MainActivity extends Activity {
                 v -> undo());
         bottom.addView(undoButton);
         hintButton = bottomButton(IconView.HINT, "Hint",
-                "Hint, costs one heart", v -> hint());
+                "Hint ladder: nudge, elimination, reveal. "
+                        + "3 credits per board, hearts untouched",
+                v -> hint());
         hintButton.setOnLongClickListener(v -> {
-            Toast.makeText(this, zen ? "Hint is free in Zen mode"
-                    : "Hint costs 1 heart (" + hearts + " left)",
+            Toast.makeText(this, zen
+                    ? "Hints are unlimited in Zen mode"
+                    : "Hint credits: "
+                            + HintPolicy.hintsLeft(attempt.hints)
+                            + " of " + HintPolicy.BUDGET
+                            + " left this board (hearts untouched)",
                     Toast.LENGTH_SHORT).show();
             return true;
         });
@@ -952,6 +1126,7 @@ public class MainActivity extends Activity {
      * progression still drives size/difficulty bands + stats).
      */
     private void showGameSheet() {
+        if (finishing) return; // cascade lands first
         final LinearLayout col = sheetColumn();
         final AlertDialog[] holder = new AlertDialog[1];
         topCloseRow(col, holder);
@@ -1066,6 +1241,7 @@ public class MainActivity extends Activity {
      * every row references the actual in-app element it explains.
      */
     private void showHelp() {
+        if (finishing) return; // cascade lands first
         final LinearLayout col = sheetColumn();
         final AlertDialog[] holder = new AlertDialog[1];
         topCloseRow(col, holder);
@@ -1120,8 +1296,10 @@ public class MainActivity extends Activity {
 
         col.addView(sectionLabel("HEARTS & THE DAILY"));
         infoRow(col, IconView.HEART, "Three hearts",
-                "A wrong Mate costs one. Lose all three and the board "
-                + "restarts, hearts refilled \u2014 your streak survives.");
+                "Only a wrong Mate costs one (plus the opt-in timer "
+                + "strike in Settings) \u2014 hints never do. Lose all "
+                + "three and the board restarts, hearts refilled "
+                + "\u2014 your streak survives.");
         infoRow(col, IconView.LOCK, "Daily locks once solved",
                 "The solved daily is final until tomorrow: no restart, "
                 + "no replay. View or share the result from the menu.");
@@ -1130,10 +1308,17 @@ public class MainActivity extends Activity {
                 + "streak in Endless.");
 
         col.addView(sectionLabel("TOOLS"));
-        infoRow(col, IconView.HINT, "Hint \u2014 costs 1 heart",
-                "Glows a square where a Mate belongs. Re-tapping the "
-                + "same hint is free; free in Zen mode. Last heart? "
-                + "It restarts the board with the hint showing.");
+        infoRow(col, IconView.HINT, "Hint ladder \u2014 3 credits",
+                "Hints have their own budget: 3 ladders per board "
+                + "attempt (badge = credits left; unlimited in Zen), "
+                + "never a heart. One credit buys a whole ladder "
+                + "for one deduction: tap for a nudge (technique + "
+                + "highlighted row/column/colour, no answer), tap "
+                + "again for the forced \u2715 eliminations, tap "
+                + "again to reveal the Mate. Escalating the same "
+                + "deduction is free; a new deduction costs a new "
+                + "credit. A solve with any hint (or heart lost, or "
+                + "Finish it) is not a clean solve.");
         infoRow(col, IconView.DRAFT, "Draft \u2014 ghost Mates",
                 "Lavender frame + DRAFT chip mean Draft is on. Ghosts "
                 + "are free, never checked, never count toward "
@@ -1150,6 +1335,15 @@ public class MainActivity extends Activity {
                 + "just leaves Draft.");
         infoRow(col, IconView.UNDO, "Undo",
                 "Steps back one move, hearts included.");
+        infoRow(col, IconView.CHECK, "Finish it \u2014 forced endgame",
+                "When every remaining Mate is forced \u2014 the only "
+                + "square left in its row, column and colour given "
+                + "your marks \u2014 a Finish it button appears above "
+                + "the tools. Tap it and the last Mates place "
+                + "themselves, no heart cost. The solve still counts "
+                + "(streak and daily included) but it is marked "
+                + "autofinished and is not a clean solve. Hidden in "
+                + "Draft mode; turn it off in Settings \u2192 Finish it.");
 
         col.addView(sectionLabel("GRADES"));
         helperText(col, "The hardest technique the board needs:");
@@ -1207,8 +1401,9 @@ public class MainActivity extends Activity {
                 .setView(sheetScroll(col)));
     }
 
-    /** Settings: zen, timer, keep-screen-awake, draft, reset stats. */
+    /** Settings: zen, timer, screen, finish-it, draft, reset stats. */
     private void showSettings() {
+        if (finishing) return; // cascade lands first
         final LinearLayout col = sheetColumn();
         final AlertDialog[] holder = new AlertDialog[1];
         Runnable[] fill = new Runnable[1];
@@ -1225,7 +1420,8 @@ public class MainActivity extends Activity {
                 updateStatus();
                 fill[0].run();
             });
-            helperText(col, "No hearts, free hints, no timer pressure.");
+            helperText(col, "No hearts, unlimited hints, "
+                    + "no timer pressure.");
 
             col.addView(sectionLabel("TIMER"));
             choiceRow(col, new String[]{"Soft par", "Hard limit", "Strike"},
@@ -1254,6 +1450,20 @@ public class MainActivity extends Activity {
             helperText(col, "On (default): the screen won't dim "
                     + "while Matedoku is in front. Off: normal "
                     + "system screen timeout.");
+
+            col.addView(sectionLabel("FINISH IT"));
+            subLabel(col, "Finish it button");
+            choiceRow(col, new String[]{"Off", "On"},
+                    finishEnabled ? 1 : 0, pos -> {
+                        finishEnabled = pos == 1;
+                        save();
+                        refreshFinishButton();
+                        fill[0].run();
+                    });
+            helperText(col, "On (default): when every remaining "
+                    + "Mate is a forced single, a Finish it button "
+                    + "places them for you \u2014 no heart cost, but "
+                    + "the solve is marked autofinished, not clean.");
 
             col.addView(sectionLabel("DRAFT"));
             subLabel(col, "Allow Draft");
@@ -1305,8 +1515,12 @@ public class MainActivity extends Activity {
 
     /** Manual pause: clock holds, board hides behind a paused veil. */
     void setManualPaused(boolean paused) {
+        if (finishing && paused) return; // let the cascade land
         if (puzzle == null || boardDone) paused = false;
         manualPaused = paused;
+        // Banner would leak the hint over the paused veil.
+        if (manualPaused) hideHintBanner();
+        else if (hintStep > 0 && !boardDone) showHintBanner();
         long now = System.currentTimeMillis();
         if (manualPaused) timer.pause(now);
         else if (activityResumed && dialogDepth == 0) timer.resume(now);
@@ -1329,6 +1543,7 @@ public class MainActivity extends Activity {
 
     /** Only ever called from a tick during active play. */
     private void onTimerExpiry(int event) {
+        if (finishing) return; // cascade solves within a second
         if (event == GameTimer.EVENT_SOFT_EXPIRY) {
             Toast.makeText(this, "⏰ Par time passed — keep going, Captain",
                     Toast.LENGTH_SHORT).show();
@@ -1508,6 +1723,13 @@ public class MainActivity extends Activity {
         g.state = state;
         g.hearts = hearts;
         g.hintR = hintR; g.hintC = hintC;
+        g.hintStep = hintStep;
+        g.hintTechnique = hintTechnique;
+        g.hintTargetR = hintTargetR;
+        g.hintTargetC = hintTargetC;
+        g.hintKey = hintKey;
+        g.hintHighlight = hintHighlight;
+        g.hintStep2 = hintStep2;
         g.draftMode = draftMode;
         g.manualPaused = manualPaused;
         g.boardDone = boardDone;
@@ -1528,6 +1750,7 @@ public class MainActivity extends Activity {
         g.attempt.mistakes = attempt.mistakes;
         g.attempt.actions = attempt.actions;
         g.attempt.recorded = attempt.recorded;
+        g.attempt.autofinished = attempt.autofinished;
         g.undoEntries.addAll(undoStack.entriesOldestFirst());
         prefs.edit().putString(snapshotKey(), g.encode())
                 .putBoolean("lastModeDaily", dailyMode).apply();
@@ -1546,6 +1769,29 @@ public class MainActivity extends Activity {
         if (!g.boardDone) DraftLimit.trimExcess(state);
         hearts = g.hearts;
         hintR = g.hintR; hintC = g.hintC;
+        hintStep = g.hintStep;
+        hintTechnique = g.hintTechnique;
+        hintTargetR = g.hintTargetR;
+        hintTargetC = g.hintTargetC;
+        hintKey = g.hintKey;
+        hintHighlight = g.hintHighlight;
+        hintStep2 = g.hintStep2;
+        // Pre-v1.16 migration: a legacy glowing hint was a paid
+        // reveal. Keep it revealed (re-taps free via the target
+        // match in hint()), count already-used hints toward the
+        // new budget via attempt.hints below, hearts unchanged.
+        if (hintStep == 0 && hintR >= 0 && !g.boardDone) {
+            hintStep = 3;
+            hintTechnique = HintLadder.NUDGE;
+            hintTargetR = hintR;
+            hintTargetC = hintC;
+            hintKey = "LEGACY:" + hintR + "," + hintC;
+            hintHighlight = new boolean[puzzle.n][puzzle.n];
+            hintHighlight[hintR][hintC] = true;
+            hintStep2 = new boolean[puzzle.n][puzzle.n];
+        }
+        if (hintStep > 0 && !g.boardDone) showHintBanner();
+        else hideHintBanner();
         // Settings (zen/timerMode/draft) are global prefs and
         // win over the snapshot copy; only per-board toggles restore.
         draftMode = g.draftMode && draftEnabled;
@@ -1560,6 +1806,7 @@ public class MainActivity extends Activity {
         attempt.mistakes = g.attempt.mistakes;
         attempt.actions = g.attempt.actions;
         attempt.recorded = g.attempt.recorded;
+        attempt.autofinished = g.attempt.autofinished;
         undoStack.restoreAll(g.undoEntries);
         recountCats();
         long par = Puzzle.parSeconds(puzzle.n, puzzle.grade()) * 1000L;
@@ -1571,6 +1818,7 @@ public class MainActivity extends Activity {
     }
 
     private void dealFresh(Puzzle p) {
+        clearHintLadder(); // fresh attempt, fresh hint budget
         state = new int[p.n][p.n];
         if (!dailyMode) restoreDrafts(); // legacy endless drafts
         DraftLimit.trimExcess(state); // v1.13 size cap on legacy ghosts
@@ -1587,6 +1835,7 @@ public class MainActivity extends Activity {
 
     /** Locked daily with no snapshot (e.g. solved before v1.11). */
     private void dealLockedDaily(Puzzle p) {
+        clearHintLadder();
         state = new int[p.n][p.n];
         for (int r = 0; r < p.n; r++)
             state[r][p.solutionCol[r]] = Eliminations.MATE;
@@ -1613,6 +1862,7 @@ public class MainActivity extends Activity {
                 attempt.hints = r.hintsSpent;
                 attempt.drafts = r.draftsUsed;
                 attempt.strikes = r.strikes;
+                attempt.autofinished = r.autofinished;
                 boardRestarts = r.restarts;
                 break;
             }
@@ -1639,6 +1889,7 @@ public class MainActivity extends Activity {
     void loadLevel(final int lvl) { loadLevel(lvl, true); }
 
     void loadLevel(final int lvl, boolean abandonCurrent) {
+        if (finishing) return; // cascade first (under ~2s)
         final int generation = ++loadGeneration;
         final boolean wasDaily = dailyMode;
         persistGameState(); // outgoing board, under its own mode key
@@ -1653,7 +1904,7 @@ public class MainActivity extends Activity {
         level = lvl;
         generating = true;
         puzzle = null;
-        hintR = hintC = -1;
+        clearHintLadder(); // outgoing snapshot already persisted
         undoStack.clear();
         prefs.edit().putBoolean("lastModeDaily", false).apply();
         updateStatus();
@@ -1721,6 +1972,7 @@ public class MainActivity extends Activity {
      *  tomorrow (stats reset reopens it). Mid-attempt restarts after
      *  losing hearts stay allowed until solved. */
     void loadDaily(boolean abandonCurrent) {
+        if (finishing) return; // cascade first (under ~2s)
         final int generation = ++loadGeneration;
         persistGameState();
         if (abandonCurrent && dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
@@ -1732,7 +1984,7 @@ public class MainActivity extends Activity {
         dailyDateInt = todayInt();
         generating = true;
         puzzle = null;
-        hintR = hintC = -1;
+        clearHintLadder(); // outgoing snapshot already persisted
         undoStack.clear();
         prefs.edit().putBoolean("lastModeDaily", true).apply();
         updateStatus();
@@ -1772,14 +2024,14 @@ public class MainActivity extends Activity {
 
     /**
      * Internal restart: Endless manual restart, heart exhaustion,
-     * last-heart hint, hard timer expiry. Daily manual restart is
+     * hard timer expiry. Daily manual restart is
      * unavailable in the menu (see GameState.manualRestartAvailable)
      * and a solved daily never restarts. Existing behaviour kept:
      * attempt recorded as restarted, hearts refilled, counters and
      * clock reset, solve streak unchanged.
      */
     private void restart() {
-        if (puzzle == null) return;
+        if (puzzle == null || finishing) return;
         if (dailyMode && boardSolved) return; // daily locked once solved
         manualPaused = false;
         recordAttempt(Stats.RESULT_RESTARTED);
@@ -1789,7 +2041,7 @@ public class MainActivity extends Activity {
         state = new int[puzzle.n][puzzle.n];
         hearts = 3;
         catsPlaced = 0;
-        hintR = hintC = -1;
+        clearHintLadder(); // new attempt, hint budget refilled
         resetTimer();
         resetAttempt();
         updateStatus();
@@ -1803,13 +2055,14 @@ public class MainActivity extends Activity {
     }
 
     private void undo() {
-        if (undoStack.isEmpty() || puzzle == null || boardDone) return;
+        if (finishing || undoStack.isEmpty() || puzzle == null
+                || boardDone) return;
         UndoStack.Entry entry = undoStack.pop();
         state = entry.state;
         DraftLimit.trimExcess(state); // legacy snapshots obey the cap
         hearts = entry.hearts;
         recountCats();
-        hintR = hintC = -1;
+        clearHintVisuals(); // credit not refunded; ladder kept
         updateStatus(); // also refreshes the draft badge/chip
         board.invalidate();
         persistGameState();
@@ -1821,83 +2074,93 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Hint: highlight one cell where a Mate belongs. Costs one heart,
-     * except in Zen mode. Re-tapping while the same hint is still glowing
-     * (and its Mate not yet placed) is free — no double-charging.
-     * On the last heart, confirm first: spending it restarts the board,
-     * and the hint is then shown on the fresh attempt at no extra charge,
-     * so the heart buys a restarted board with a head start.
+     * Hint ladder (v1.16): one credit from the separate hint
+     * budget (3 ladders per attempt, Zen unlimited) buys a whole
+     * ladder for one deduction — step 1 nudge (technique +
+     * highlighted unit, no answer), step 2 elimination (ringed
+     * forced X squares), step 3 reveal (glowing Mate). Repeated
+     * taps escalate only while the same deduction is current,
+     * and escalation is always free. Hints never cost a heart
+     * and can never fail or restart the board; there is no
+     * last-heart hint flow any more. A new deduction (the old
+     * one resolved or superseded) starts a new ladder and costs
+     * a new credit; with none left, the tap is refused and
+     * hearts/board are untouched.
      */
     private void hint() {
-        if (puzzle == null || generating || boardDone) return;
-        int[] target = hintTarget();
-        int decision = HintPolicy.decide(target != null,
-                target != null && hintR == target[0] && hintC == target[1],
-                zen, hearts);
-        if (decision == HintPolicy.NO_TARGET) return;
-        if (decision == HintPolicy.ALREADY_SHOWING) {
-            Toast.makeText(this, "That hint is already showing — no extra charge ⚓",
+        if (puzzle == null || generating || boardDone || finishing)
+            return;
+        if (manualPaused) {
+            Toast.makeText(this,
+                    "Resume the board first, Captain ⚓",
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        if (decision == HintPolicy.FREE_ZEN) {
-            attempt.hints++; attempt.actions++;
-            showHint(target);
-            Toast.makeText(this, "A Mate belongs on the glowing square ⚓",
+        HintLadder.Deduction d = HintLadder.find(puzzle.region,
+                puzzle.solutionCol, state);
+        boolean same = d != null && hintStep > 0 && hintKey != null
+                && (hintKey.equals(d.key)
+                        || (hintStep >= 3
+                                && hintTargetR == d.targetR
+                                && hintTargetC == d.targetC));
+        int decision = HintPolicy.decide(d != null, same, hintStep,
+                zen, attempt.hints);
+        if (decision == HintPolicy.NO_TARGET) {
+            Toast.makeText(this, "Every Mate is placed ⚓",
                     Toast.LENGTH_SHORT).show();
-            persistGameState();
             return;
         }
-        if (decision == HintPolicy.LAST_HEART_CONFIRM) {
-            showPausedDialog(new AlertDialog.Builder(this)
-                    .setTitle("💡 Spend your last heart?")
-                    .setMessage("A hint costs 1 ❤️ and this is your last one. "
-                            + "Spending it restarts the board — hearts refilled, "
-                            + "marks cleared — with the hint already glowing on "
-                            + "the fresh attempt, at no extra charge.")
-                    .setPositiveButton("Spend & restart", (d, w) -> {
-                        attempt.hints++; attempt.heartsLost++; attempt.actions++;
-                        restart();
-                        attempt.hints = 1; // glowing head-start hint: no clean solve
-                        int[] fresh = hintTarget();
-                        if (fresh != null) showHint(fresh);
-                        Toast.makeText(this,
-                                "💔 Last heart spent — fresh board, hint showing ⚓",
-                                Toast.LENGTH_LONG).show();
-                        updateStatus();
-                        persistGameState();
-                    })
-                    .setNegativeButton("Keep my heart", null));
+        if (decision == HintPolicy.ALREADY_REVEALED) {
+            applyHintStep(d, 3); // restore glow/banner, no charge
+            Toast.makeText(this,
+                    "That Mate is already glowing — no extra charge ⚓",
+                    Toast.LENGTH_SHORT).show();
             return;
         }
-        hearts--;
-        attempt.heartsLost++; attempt.hints++; attempt.actions++;
-        capUndoHearts();
-        showHint(target);
-        Toast.makeText(this, "💡 Hint used — 1 ❤️ spent, " + hearts
-                        + " left. A Mate belongs on the glowing square ⚓",
-                Toast.LENGTH_LONG).show();
+        if (decision == HintPolicy.BUDGET_EXHAUSTED) {
+            String msg = "No hint credits left this board ("
+                    + HintPolicy.BUDGET + " ladders used) — "
+                    + "hearts untouched ⚓";
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            if (board != null) board.announceForAccessibility(msg);
+            return;
+        }
+        attempt.actions++;
+        if (decision == HintPolicy.ESCALATE_FREE) {
+            applyHintStep(d, Math.min(3, hintStep + 1));
+        } else { // USE_CREDIT or FREE_ZEN: new ladder, step 1
+            attempt.hints++; // one credit per ladder, Zen included
+            applyHintStep(d, 1);
+        }
+        String text = HintLadder.explain(hintTechnique, hintKey,
+                hintStep);
+        if (board != null) board.announceForAccessibility(text
+                + (zen ? " Unlimited hints in Zen mode."
+                        : " " + HintPolicy.hintsLeft(attempt.hints)
+                                + " hint credits left."));
         updateStatus();
+        board.invalidate();
         persistGameState();
     }
 
-    /** First row whose solution Mate is not placed yet, or null if none. */
-    private int[] hintTarget() {
-        for (int r = 0; r < puzzle.n; r++) {
-            int c = puzzle.solutionCol[r];
-            if (state[r][c] != Eliminations.MATE) return new int[]{r, c};
-        }
-        return null;
+    /** Store a ladder step's visuals and show its banner. */
+    private void applyHintStep(HintLadder.Deduction d, int step) {
+        hintStep = step;
+        hintTechnique = d.technique;
+        hintKey = d.key;
+        hintTargetR = d.targetR;
+        hintTargetC = d.targetC;
+        hintHighlight = maskOf(d.highlight);
+        hintStep2 = step >= 2 ? maskOf(d.step2Cells) : null;
+        hintR = step >= 3 ? d.targetR : -1;
+        hintC = step >= 3 ? d.targetC : -1;
+        showHintBanner();
     }
 
-    private void showHint(int[] target) {
-        hintR = target[0]; hintC = target[1];
-        board.invalidate();
-    }
-
-    /** A spent hint heart is not refundable by undoing an earlier move. */
-    private void capUndoHearts() {
-        undoStack.capHearts(hearts);
+    private boolean[][] maskOf(java.util.List<int[]> cells) {
+        boolean[][] mask = new boolean[puzzle.n][puzzle.n];
+        for (int[] cell : cells) mask[cell[0]][cell[1]] = true;
+        return mask;
     }
 
     // ---- draft mode ---------------------------------------------------------
@@ -1928,7 +2191,7 @@ public class MainActivity extends Activity {
      * Clear button clear in place without toggling Draft.
      */
     private void onDraftButton() {
-        if (boardDone) return; // solved/lost board is final
+        if (boardDone || finishing) return; // final / cascade
         resetDraftTapSequence();
         int action = DraftLimit.reclickAction(draftMode, ghostCount());
         if (action == DraftLimit.RECLICK_CLEAR_AND_STAY) {
@@ -2033,7 +2296,8 @@ public class MainActivity extends Activity {
      * Returns true if the cell changed.
      */
     boolean toggleDraft(int r, int c) {
-        if (puzzle == null || !draftEnabled || boardDone) return false;
+        if (puzzle == null || !draftEnabled || boardDone || finishing)
+            return false;
         if (isAutoX(r, c)) return false; // eliminated by a placed Mate
         if (state[r][c] == Eliminations.DRAFT) {
             pushUndo(); state[r][c] = Eliminations.EMPTY;
@@ -2046,6 +2310,7 @@ public class MainActivity extends Activity {
             attempt.drafts++; attempt.actions++;
         } else return false; // real Mate / X marks are not draftable
         saveDrafts();
+        hideHintBanner();
         refreshDraftAllowance();
         board.invalidate();
         persistGameState();
@@ -2095,7 +2360,8 @@ public class MainActivity extends Activity {
     }
 
     void draftTap(int r, int c) {
-        if (puzzle == null || !draftEnabled || boardDone) return;
+        if (puzzle == null || !draftEnabled || boardDone || finishing)
+            return;
         long now = System.currentTimeMillis();
         boolean secondTap = doubleTapDraftExit
                 && r == lastDraftTapR && c == lastDraftTapC
@@ -2151,7 +2417,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearDrafts(boolean toast) {
-        if (boardDone) return; // finished board is final (daily lock)
+        if (boardDone || finishing) return; // final board / cascade
         if (state == null) { saveDraftsCleared(); return; }
         boolean any = hasDrafts();
         if (any) {
@@ -2267,11 +2533,20 @@ public class MainActivity extends Activity {
         bubblesView.invalidate();
 
         if (hintButton != null) {
-            // Tiny badge: hearts a hint would leave / has to spend.
-            hintButton.badge = zen ? "∞" : String.valueOf(Math.max(0, hearts));
+            // Tiny badge: hint credits left this attempt (v1.16
+            // separate budget; Zen unlimited). Hearts untouched.
+            int left = HintPolicy.hintsLeft(attempt.hints);
+            hintButton.badge = zen ? "∞" : String.valueOf(left);
+            hintButton.badgeColor = !zen && left == 0
+                    ? 0xFFE78284 : 0xFFE5C890;
             hintButton.setContentDescription(zen
-                    ? "Hint, free in Zen mode"
-                    : "Hint, costs one heart, " + hearts + " left");
+                    ? "Hint ladder, unlimited in Zen mode. Tap for "
+                            + "a nudge, tap again to escalate."
+                    : "Hint ladder, " + left + " of "
+                            + HintPolicy.BUDGET + " credits left "
+                            + "this board. Tap for a nudge, tap "
+                            + "again to escalate for free. "
+                            + "Hearts are never spent on hints.");
             hintButton.invalidate();
         }
         if (undoButton != null) {
@@ -2279,6 +2554,119 @@ public class MainActivity extends Activity {
             undoButton.invalidate();
         }
         refreshDraftAllowance();
+        refreshFinishButton();
+    }
+
+    /**
+     * Finish it pill visibility (see AutoFinish for the soundness
+     * rules). Recomputed on every status refresh — board moves,
+     * Draft/pause toggles, loads — so it can never linger on a
+     * board that stopped being trivial, and fades/slides in only
+     * on the transition to visible.
+     */
+    void refreshFinishButton() {
+        if (finishButton == null) return;
+        java.util.List<int[]> cells = (!finishing && puzzle != null
+                && state != null)
+                ? AutoFinish.remainingCells(puzzle.region,
+                        puzzle.solutionCol, state)
+                : null;
+        boolean show = !finishing && AutoFinish.shouldShow(
+                finishEnabled, draftMode, boardDone, manualPaused,
+                generating, cells == null ? 0 : cells.size());
+        boolean wasVisible = finishButton.getVisibility()
+                == View.VISIBLE;
+        if (show) {
+            int n = cells.size();
+            finishButton.setContentDescription("Finish it: place the "
+                    + "last " + n + " forced Mate" + (n == 1 ? "" : "s")
+                    + ". No heart cost; the solve will be marked "
+                    + "autofinished, not clean.");
+            if (finishButton.getVisibility() != View.VISIBLE) {
+                finishButton.setAlpha(0f);
+                finishButton.setTranslationY(dp(12));
+                finishButton.setVisibility(View.VISIBLE);
+                finishButton.animate().alpha(1f).translationY(0f)
+                        .setDuration(220).start();
+                if (board != null) board.announceForAccessibility(
+                        "Finish it available: every remaining Mate "
+                                + "is forced");
+            }
+        } else if (finishButton.getVisibility() == View.VISIBLE) {
+            finishButton.animate().cancel();
+            finishButton.setVisibility(View.GONE);
+        }
+        // Restack the banner only on visibility transitions;
+        // this runs on every timer tick.
+        if (show != wasVisible) updateFinishMargins();
+    }
+
+    /**
+     * Tap Finish it: place every remaining forced Mate in a
+     * short cascade, then win as usual. No heart cost, ever.
+     * The attempt is marked autofinished before the first Mate
+     * lands (and persisted), so process death mid-cascade still
+     * records honestly; on relaunch the button reappears if the
+     * endgame is still forced. Draft ghosts are cleared — they
+     * were hypotheses, and the solved board should not keep them.
+     * Input is locked for the cascade's ~0.2s per Mate.
+     */
+    private void finishIt() {
+        if (finishing || puzzle == null || state == null || boardDone
+                || draftMode || manualPaused || generating) return;
+        final java.util.List<int[]> cells = AutoFinish.remainingCells(
+                puzzle.region, puzzle.solutionCol, state);
+        if (cells == null) { // stale tap: board stopped qualifying
+            refreshFinishButton();
+            return;
+        }
+        finishing = true;
+        attempt.autofinished = true;
+        attempt.actions++;
+        clearHintLadder();
+        for (int r = 0; r < puzzle.n; r++)
+            for (int c = 0; c < puzzle.n; c++)
+                if (state[r][c] == Eliminations.DRAFT)
+                    state[r][c] = Eliminations.EMPTY;
+        saveDraftsCleared();
+        refreshFinishButton();
+        updateStatus();
+        board.invalidate();
+        persistGameState();
+        if (board != null) board.announceForAccessibility(
+                "Finishing: placing the last " + cells.size()
+                        + " forced Mates");
+        final int token = ++finishToken;
+        final int[] idx = {0};
+        final Runnable[] step = new Runnable[1];
+        step[0] = () -> {
+            if (token != finishToken) { finishing = false; return; }
+            if (!activityResumed) { // wait out backgrounding
+                ui.postDelayed(step[0], 250);
+                return;
+            }
+            if (idx[0] < cells.size()) {
+                int[] cell = cells.get(idx[0]++);
+                if (state[cell[0]][cell[1]] != Eliminations.MATE) {
+                    state[cell[0]][cell[1]] = Eliminations.MATE;
+                    catsPlaced++;
+                }
+                board.invalidate();
+                updateStatus();
+                persistGameState();
+                ui.postDelayed(step[0], 180);
+                return;
+            }
+            finishing = false;
+            recountCats();
+            if (catsPlaced == puzzle.n) win();
+            else { // unreachable if detection held; stay honest
+                updateStatus();
+                board.invalidate();
+                persistGameState();
+            }
+        };
+        ui.postDelayed(step[0], 120);
     }
 
     /** Grade colours, gentle -> alarming: green/teal/yellow/peach/red. */
@@ -2296,7 +2684,7 @@ public class MainActivity extends Activity {
 
     /** Place/remove a Mate. Wrong cell costs a heart (unless zen). */
     void toggleCat(int r, int c) {
-        if (puzzle == null || boardDone) return;
+        if (puzzle == null || boardDone || finishing) return;
         // Auto-X cells are logically eliminated by a correct Mate:
         // ignore placement attempts there instead of costing a heart
         // for an accidental double-tap/long-press.
@@ -2313,6 +2701,7 @@ public class MainActivity extends Activity {
         if (state[r][c] == Eliminations.MATE) {
             state[r][c] = Eliminations.EMPTY;
             catsPlaced--;
+            clearHintVisuals();
         } else if (state[r][c] == Eliminations.WRONG_X) {
             return; // permanent red X this attempt
         } else {
@@ -2320,11 +2709,14 @@ public class MainActivity extends Activity {
                 state[r][c] = Eliminations.MATE;
                 catsPlaced++;
                 attempt.actions++;
-                if (hintR == r && hintC == c) hintR = hintC = -1;
+                if (hintTargetR == r && hintTargetC == c)
+                    clearHintLadder(); // deduction resolved
+                else clearHintVisuals();
                 if (catsPlaced == puzzle.n) { win(); }
             } else {
                 state[r][c] = Eliminations.WRONG_X;
                 attempt.mistakes++; attempt.strikes++; attempt.actions++;
+                clearHintVisuals(); // board changed under the ladder
                 if (!zen) {
                     hearts--;
                     attempt.heartsLost++;
@@ -2344,7 +2736,7 @@ public class MainActivity extends Activity {
     }
 
     void toggleX(int r, int c) {
-        if (puzzle == null || boardDone) return;
+        if (puzzle == null || boardDone || finishing) return;
         // Tapping an auto-X is a no-op: it is derived, not manual
         // state, so there is nothing to toggle and no action counts.
         // (A manual X underneath an elimination can still be tapped
@@ -2353,6 +2745,7 @@ public class MainActivity extends Activity {
         if (state[r][c] == Eliminations.EMPTY) { pushUndo(); state[r][c] = Eliminations.MANUAL_X; attempt.actions++; }
         else if (state[r][c] == Eliminations.MANUAL_X) { pushUndo(); state[r][c] = Eliminations.EMPTY; }
         else return;
+        hideHintBanner(); // marks changed; ladder identity kept
         updateStatus();
         board.invalidate();
         persistGameState();
@@ -2360,12 +2753,15 @@ public class MainActivity extends Activity {
 
     /** One cell of a drag stroke (paint or erase, see DragStroke). */
     void dragApply(int r, int c, int mode) {
-        if (puzzle == null || boardDone) return;
-        if (DragStroke.apply(puzzle.region, state, r, c, mode))
+        if (puzzle == null || boardDone || finishing) return;
+        if (DragStroke.apply(puzzle.region, state, r, c, mode)) {
+            hideHintBanner();
             board.invalidate();
+        }
     }
 
     private void win() {
+        clearHintLadder();
         boardDone = true;
         boardSolved = true;
         if (!dailyMode) completed++;
@@ -2457,7 +2853,10 @@ public class MainActivity extends Activity {
         headline.setGravity(Gravity.CENTER);
         headline.setPadding(0, dp(8), 0, dp(2));
         col.addView(headline);
-        TextView sub = sheetText(clean
+        TextView sub = sheetText(attempt.autofinished
+                ? "⚓ Autofinished — the last forced Mates were "
+                        + "placed for you. Not a clean solve."
+                : clean
                 ? "✨ Clean solve — no hearts, no hints!"
                 : "Every Mate found his spot. Nicely done, Captain.");
         sub.setGravity(Gravity.CENTER);
@@ -2540,7 +2939,9 @@ public class MainActivity extends Activity {
                         attempt.heartsLost + " lost"),
                 statCard(IconView.HINT, YELLOW,
                         String.valueOf(attempt.hints), "HINTS",
-                        clean ? "clean solve \u2728" : "this board"));
+                        attempt.autofinished ? "autofinished"
+                                : clean ? "clean solve \u2728"
+                                : "this board"));
         statCardRow(col,
                 statCard(IconView.FLAME, 0xFFEF9F76,
                         String.valueOf(streak),
@@ -2605,7 +3006,9 @@ public class MainActivity extends Activity {
                 dailyMode ? dailyDateInt : level,
                 puzzle.n, puzzle.grade(), result,
                 timer.elapsedMs, timer.parMs, attempt.heartsLost, attempt.hints,
-                attempt.drafts, attempt.strikes, boardRestarts, clean);
+                attempt.drafts, attempt.strikes, boardRestarts, clean,
+                attempt.autofinished
+                        && result == Stats.RESULT_SOLVED);
         stats.add(r);
         String log = Stats.appendToLog(prefs.getString("statsLog", ""), r);
         prefs.edit().putString("statsLog", log).apply();
@@ -2658,7 +3061,8 @@ public class MainActivity extends Activity {
         // recorded yet, start its stats accounting from the reset point
         // so pre-reset hearts/hints/time do not resurrect in new stats.
         if (!attempt.recorded) {
-            attempt.reset();
+            attempt.reset(); // hint budget refills with the attempt
+            clearHintLadder();
             boardRestarts = 0;
             timer.clearElapsed();
         }
@@ -2799,6 +3203,7 @@ public class MainActivity extends Activity {
      * empty states throughout.
      */
     private void showStats() {
+        if (finishing) return; // cascade lands first
         Stats.Bucket o = stats.overall;
         java.util.List<Stats.Record> log =
                 Stats.parseLog(prefs.getString("statsLog", ""));
@@ -2824,7 +3229,12 @@ public class MainActivity extends Activity {
                         String.valueOf(o.clean), "CLEAN SOLVES",
                         o.solved == 0 ? "no solves yet"
                                 : Math.round(o.cleanRate() * 100)
-                                        + "% of solves"));
+                                        + "% of solves"
+                                        + (o.autofinished > 0
+                                                ? " \u00B7 "
+                                                        + o.autofinished
+                                                        + " autofinished"
+                                                : "")));
         statCardRow(col,
                 statCard(IconView.FLAME, 0xFFEF9F76,
                         String.valueOf(effectiveDailyStreak()),
@@ -2857,7 +3267,8 @@ public class MainActivity extends Activity {
 
         // ---- mastery by grade: bar = clean rate ----
         col.addView(sectionLabel("MASTERY BY GRADE"));
-        helperText(col, "Bar = clean solves (no hearts, no hints).");
+        helperText(col, "Bar = clean solves (no hearts lost, "
+                + "no hints, no Finish it).");
         for (int g = 1; g <= 5; g++) {
             Stats.Bucket b = stats.byGrade[g];
             barRow(col, Puzzle.gradeName(g), gradeColor(g),
@@ -2999,7 +3410,7 @@ public class MainActivity extends Activity {
             int tint = r.result == Stats.RESULT_SOLVED ? 0xFFA6D189
                     : r.result == Stats.RESULT_RESTARTED ? BLUE
                             : 0xFFEF9F76;
-            String title = Stats.resultLabel(r.result)
+            String title = Stats.resultLabel(r)
                     + (r.clean ? " \u2728" : "")
                     + " \u00B7 " + ("daily".equals(r.mode)
                             ? "Daily " + r.level : "Endless")
@@ -3060,7 +3471,7 @@ public class MainActivity extends Activity {
      * Wordle-style shareable result (Android's offline answer to the
      * web leaderboard — share sheet/clipboard only, no network).
      * Fields match the in-app leaderboard: date, grade, time, hearts,
-     * hints, clean. E.g.:
+     * hints (ladders used), clean/autofinished. E.g.:
      * ⚓ Matedoku Daily Dec 11 · Expert · 4:32 · ❤️❤️🖤 · Hints 0 · Clean ✨
      */
     private String shareText(boolean clean) {
@@ -3083,7 +3494,8 @@ public class MainActivity extends Activity {
                 + " · " + fmtTime(timer.elapsedMs)
                 + " · " + heartsStr
                 + " · Hints " + attempt.hints
-                + (clean ? " · Clean ✨" : "");
+                + (attempt.autofinished ? " · Autofinished"
+                        : clean ? " · Clean ✨" : "");
     }
 
     private void shareResult(String text) {
@@ -3102,13 +3514,15 @@ public class MainActivity extends Activity {
     }
 
     private void lose() {
+        hideHintBanner();
         boardDone = true;
+        refreshFinishButton();
         persistGameState();
         showPausedDialog(new AlertDialog.Builder(this)
                 .setTitle("Out of hearts")
                 .setMessage("No penalty — just try the same board again, "
                         + "or switch on Zen mode for unlimited mistakes "
-                        + "and free hints.")
+                        + "and unlimited hints.")
                 .setCancelable(false)
                 .setPositiveButton("Try again", (d, w) -> restart())
                 .setNeutralButton("Zen mode", (d, w) -> {
@@ -3380,7 +3794,7 @@ public class MainActivity extends Activity {
         boolean active;    // draft on: highlighted pill behind icon
         boolean dimmed;    // undo with empty stack
         int tint;          // 0 = default ink (status/history icons)
-        String badge;      // hint: hearts left; draft: "count/limit"
+        String badge;      // hint: credits left; draft: "count/limit"
         int badgeColor = 0xFFE78284; // hint red; draft mauve/red-at-cap
         String modeText;   // game pill: Daily / Endless
         IconView(android.content.Context ctx, int type, String label) {
@@ -3865,7 +4279,49 @@ public class MainActivity extends Activity {
                             ox + (c + 1) * cell, oy + (r + 1) * cell, paint);
                 }
 
-            // hint glow
+            // hint ladder step 1/2: highlighted unit/cells, then
+            // step-2 ringed forced-X squares (step 3 glow below)
+            if (hintStep >= 1 && hintStep <= 2
+                    && hintHighlight != null
+                    && hintHighlight.length == n) {
+                for (int r = 0; r < n; r++)
+                    for (int c = 0; c < n; c++) {
+                        if (!hintHighlight[r][c]) continue;
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(0x40E5C890);
+                        canvas.drawRect(ox + c * cell, oy + r * cell,
+                                ox + (c + 1) * cell,
+                                oy + (r + 1) * cell, paint);
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(dp(2));
+                        paint.setColor(YELLOW);
+                        canvas.drawRect(ox + c * cell + 1.5f,
+                                oy + r * cell + 1.5f,
+                                ox + (c + 1) * cell - 1.5f,
+                                oy + (r + 1) * cell - 1.5f, paint);
+                    }
+            }
+            if (hintStep == 2 && hintStep2 != null
+                    && hintStep2.length == n) {
+                for (int r = 0; r < n; r++)
+                    for (int c = 0; c < n; c++) {
+                        if (!hintStep2[r][c]) continue;
+                        float cx = ox + (c + 0.5f) * cell;
+                        float cy = oy + (r + 0.5f) * cell;
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeCap(Paint.Cap.ROUND);
+                        paint.setStrokeWidth(dp(2.6f));
+                        paint.setColor(0xFFEF9F76); // peach ring + X
+                        canvas.drawCircle(cx, cy, cell * 0.40f, paint);
+                        float m = cell * 0.20f;
+                        canvas.drawLine(cx - m, cy - m, cx + m,
+                                cy + m, paint);
+                        canvas.drawLine(cx - m, cy + m, cx + m,
+                                cy - m, paint);
+                    }
+            }
+
+            // hint glow (ladder step 3 reveal)
             if (hintR >= 0) {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(0x66E5C890); // yellow glow
@@ -4027,7 +4483,7 @@ public class MainActivity extends Activity {
                     setManualPaused(false);
                 return true; // tap only resumes; never marks a cell
             }
-            if (puzzle == null || boardDone) return true;
+            if (puzzle == null || boardDone || finishing) return true;
             int[] rc = cellAt(e.getX(), e.getY());
             if (draftMode && draftEnabled) {
                 if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null)

@@ -3,6 +3,75 @@
 All notable changes to Matedoku. Versions before 1.11 were local builds;
 1.11 is the first version prepared for public release.
 
+## 1.16 (versionCode 17) — 2026-12-11
+
+Hint-ladder release. Grades, par times, and daily seeding unchanged;
+still zero permissions.
+
+- **Hints no longer cost hearts.** Hearts are lost only to wrong Mate
+  placements — plus the opt-in "timeout costs a strike" timer mode, if
+  the player enabled it. A hint can never fail or restart the board, and
+  the old last-heart hint confirmation is gone.
+- **Separate hint budget: 3 ladders per board attempt** (new
+  `HintPolicy.BUDGET`), shown as a credits-left badge on the Hint button.
+  **Zen mode has unlimited ladders** (they still count as hints, so a Zen
+  solve with hints is not clean). With no credits left, a new-ladder tap
+  is refused and hearts/board are untouched. The budget refills with each
+  fresh attempt.
+- **Three-step hint ladder** (new pure-logic `HintLadder.java`). One
+  credit buys a whole ladder for one deduction: step 1 **nudge**
+  (technique name + highlighted row/column/colour, no answer), step 2
+  **elimination** (ringed forced-X squares), step 3 **reveal** (the Mate
+  glows). Escalating the same deduction is always free — even with the
+  budget exhausted; a new deduction costs a new credit. Deductions are
+  computed from the player's current marks, simplest technique first
+  (blocked unit → singles → pointing → locking → subset pair → arc
+  consistency), with an honestly-labelled **Nudge** fallback (fewest-
+  candidate colour, one verified elimination) instead of a faked
+  technique; deep Master contradiction is not searched. Every reveal
+  target and elimination is verified against the solution before it is
+  shown. A solve using any hint step is not a clean solve.
+- **Snapshot codec v4** persists the ladder state (step, technique, key,
+  highlight/step-2 masks); the budget itself is the attempt hint counter.
+  v3 and earlier saves still decode: a legacy glowing hint migrates to a
+  revealed ladder, already-used hints count toward the new budget
+  (clamped at 0 left if already over), and hearts already spent on old
+  hints are not refunded.
+- Harness coverage for the budget/escalation/Zen accounting, ladder
+  soundness (targets and eliminations verified, manual-X contradictions
+  handled), and v3-save migration.
+
+## 1.15 (versionCode 16) — 2026-12-11
+
+"Finish it" release. Grades, par times, and daily seeding unchanged;
+still zero permissions.
+
+- **Finish it — forced endgame** (new pure-logic `AutoFinish.java`).
+  When at least one Mate remains and **every** remaining Mate is already
+  a forced single **simultaneously** — each remaining row's candidate set
+  is exactly its solution cell given the player's marks (manual X and
+  wrong-guess red X count as eliminations; draft ghosts never eliminate)
+  — a **Finish it** pill appears above the action bar. This is not a
+  singles cascade: if placing one forced Mate would only then force the
+  next, real deduction remains and the button stays hidden. A manual X
+  on a solution cell also hides it until the mark is removed.
+- Tapping it places all remaining forced Mates in a short cascade (input
+  locked, draft ghosts cleared), with **no heart cost**. The solve counts
+  normally — streak and daily lock included — but is recorded as
+  **autofinished** and is **never a clean solve**, whatever else the
+  attempt looked like. Completion sheet, share text, stats aggregates,
+  and history rows all mark autofinished solves.
+- Hidden in Draft mode, while paused, while generating, and on a
+  solved/locked board. **Settings → Finish it** toggle, default **on**
+  (including on upgrade); Help gains a Finish it row.
+- **Stats format:** per-board records gain an autofinished field (15
+  fields; pre-1.15 14-field records still decode, defaulting false) and
+  aggregates gain an autofinished count. **Snapshot codec v3** adds the
+  attempt autofinished flag; v2 and earlier saves still decode.
+- Harness coverage for simultaneous-vs-cascade detection, manual/red-X
+  and ghost candidate rules, visibility gating, and legacy stats/save
+  migration.
+
 ## 1.14 (versionCode 15) — 2026-12-11
 
 Keep-screen-awake release. Gameplay rules, grades, par times, daily
@@ -157,7 +226,8 @@ as noted. See `docs/CODE-REVIEW-2026-12-11.md` for the summarized review.
 
 ## 1.3 (versionCode 4)
 
-- Hints cost a heart (with last-heart confirmation); five technique
+- Hints cost a heart (with last-heart confirmation; superseded in 1.16
+  by the separate hint budget); five technique
   grades (Easy/Medium/Hard/Expert/Master, arc consistency = Expert);
   draft mode with ghost placements and preview eliminations.
 

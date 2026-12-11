@@ -10,6 +10,8 @@ import com.pawdoku.app.GameState;
 import com.pawdoku.app.DragStroke;
 import com.pawdoku.app.DraftLimit;
 import com.pawdoku.app.ScreenAwake;
+import com.pawdoku.app.AutoFinish;
+import com.pawdoku.app.HintLadder;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -758,28 +760,40 @@ public class TestHarness {
             System.out.println("grader/daily sweep tests done");
         }
         {
-            // hint/heart accounting decision table (order is the spec)
+            // v1.16 hint budget decision table (order is the spec):
+            // 3 ladders/attempt, one credit per ladder, escalation
+            // free, Zen unlimited, hearts never involved.
             Object[][] cases = {
-                // hasTarget, alreadyShowing, zen, hearts, expected
-                {false, false, false, 3, HintPolicy.NO_TARGET},
-                {false, true,  true,  0, HintPolicy.NO_TARGET},
-                {true,  true,  false, 3, HintPolicy.ALREADY_SHOWING},
-                {true,  true,  true,  3, HintPolicy.ALREADY_SHOWING}, // no double count in Zen
-                {true,  true,  false, 1, HintPolicy.ALREADY_SHOWING}, // free even on last heart
-                {true,  false, true,  3, HintPolicy.FREE_ZEN},
-                {true,  false, true,  0, HintPolicy.FREE_ZEN},
-                {true,  false, false, 3, HintPolicy.CHARGE_HEART},
-                {true,  false, false, 2, HintPolicy.CHARGE_HEART},
-                {true,  false, false, 1, HintPolicy.LAST_HEART_CONFIRM},
-                {true,  false, false, 0, HintPolicy.LAST_HEART_CONFIRM},
+                // hasDeduction, same, step, zen, hintsUsed, expected
+                {false, false, 0, false, 0, HintPolicy.NO_TARGET},
+                {false, true,  3, true,  0, HintPolicy.NO_TARGET},
+                {true,  true,  1, false, 1, HintPolicy.ESCALATE_FREE},
+                {true,  true,  2, false, 3, HintPolicy.ESCALATE_FREE}, // paid ladder, budget empty
+                {true,  true,  3, false, 3, HintPolicy.ALREADY_REVEALED},
+                {true,  true,  3, true,  9, HintPolicy.ALREADY_REVEALED}, // no double count in Zen
+                {true,  false, 0, true,  0, HintPolicy.FREE_ZEN},
+                {true,  false, 0, true,  99, HintPolicy.FREE_ZEN}, // Zen unlimited
+                {true,  false, 0, false, 0, HintPolicy.USE_CREDIT},
+                {true,  false, 0, false, 2, HintPolicy.USE_CREDIT},
+                {true,  false, 0, false, 3, HintPolicy.BUDGET_EXHAUSTED},
+                {true,  false, 0, false, 7, HintPolicy.BUDGET_EXHAUSTED}, // legacy over-budget
+                {true,  false, 3, false, 1, HintPolicy.USE_CREDIT}, // new deduction after reveal
             };
             for (Object[] c : cases) {
                 int got = HintPolicy.decide((Boolean) c[0], (Boolean) c[1],
-                        (Boolean) c[2], (Integer) c[3]);
-                if (got != (Integer) c[4]) {
+                        (Integer) c[2], (Boolean) c[3], (Integer) c[4]);
+                if (got != (Integer) c[5]) {
                     System.out.println("FAIL hint policy " + Arrays.toString(c)
                             + " got " + got); failures++;
                 }
+            }
+            if (HintPolicy.BUDGET != 3
+                    || HintPolicy.hintsLeft(0) != 3
+                    || HintPolicy.hintsLeft(2) != 1
+                    || HintPolicy.hintsLeft(3) != 0
+                    || HintPolicy.hintsLeft(7) != 0) { // migration clamp
+                System.out.println("FAIL hint budget left");
+                failures++;
             }
             // attempt tracker: clean + record-or-skip rules
             AttemptTracker at = new AttemptTracker();
@@ -807,7 +821,7 @@ public class TestHarness {
         }
         {
             // undo stack: deep-copy snapshots, hearts travel with state,
-            // hint cap is not refundable, cap evicts eldest
+            // cap evicts eldest
             UndoStack undo = new UndoStack();
             int[][] board = new int[5][5];
             board[0][0] = Eliminations.MANUAL_X;
@@ -1360,6 +1374,417 @@ public class TestHarness {
                 System.out.println("FAIL result labels"); failures++;
             }
             System.out.println("dual-slot daily/endless tests done");
+        }
+
+
+        {
+            // v1.15 Finish it: simultaneous forced singles only.
+            // Synthetic 5x5: region = row, solution 0,2,4,1,3.
+            int[][] reg = new int[5][5];
+            for (int r = 0; r < 5; r++) Arrays.fill(reg[r], r);
+            int[] sol = {0, 2, 4, 1, 3};
+            int[][] st = new int[5][5];
+            // Midgame: nothing placed, real deduction remains.
+            if (AutoFinish.remainingCells(reg, sol, st) != null) {
+                System.out.println("FAIL finish midgame triggers");
+                failures++;
+            }
+            // Place rows 0-2. Row 3 is then a single (col 1), but
+            // row 4 still has cols 1 and 3: cascade-only, no button.
+            st[0][0] = st[1][2] = st[2][4] = Eliminations.MATE;
+            if (AutoFinish.remainingCells(reg, sol, st) != null) {
+                System.out.println("FAIL finish cascade-only triggers");
+                failures++;
+            }
+            // Manual X on row4 col1 makes both remaining rows
+            // simultaneous singles: triggers, row order.
+            st[4][1] = Eliminations.MANUAL_X;
+            java.util.List<int[]> rem =
+                    AutoFinish.remainingCells(reg, sol, st);
+            if (rem == null || rem.size() != 2
+                    || rem.get(0)[0] != 3 || rem.get(0)[1] != 1
+                    || rem.get(1)[0] != 4 || rem.get(1)[1] != 3) {
+                System.out.println("FAIL finish forced endgame");
+                failures++;
+            }
+            // Wrong red X is a sound elimination: still triggers.
+            st[4][1] = Eliminations.WRONG_X;
+            if (AutoFinish.remainingCells(reg, sol, st) == null) {
+                System.out.println("FAIL finish wrong-X blocks");
+                failures++;
+            }
+            // Draft ghost eliminates nothing: on a candidate it
+            // keeps the row unforced; on the solution it is fine.
+            st[4][1] = Eliminations.DRAFT;
+            if (AutoFinish.remainingCells(reg, sol, st) != null) {
+                System.out.println("FAIL finish draft eliminates");
+                failures++;
+            }
+            st[4][1] = Eliminations.MANUAL_X;
+            st[4][3] = Eliminations.DRAFT;
+            if (AutoFinish.remainingCells(reg, sol, st) == null) {
+                System.out.println("FAIL finish draft on solution");
+                failures++;
+            }
+            st[4][3] = Eliminations.EMPTY;
+            // Manual X contradicting the solution hides the button.
+            st[3][1] = Eliminations.MANUAL_X;
+            if (AutoFinish.remainingCells(reg, sol, st) != null) {
+                System.out.println("FAIL finish manual-X contradiction");
+                failures++;
+            }
+            st[3][1] = Eliminations.EMPTY;
+            // Misplaced Mate / solved board / malformed: no button.
+            int[][] bad = new int[5][5];
+            bad[0][1] = Eliminations.MATE;
+            int[][] done = new int[5][5];
+            for (int r = 0; r < 5; r++) done[r][sol[r]] = Eliminations.MATE;
+            if (AutoFinish.remainingCells(reg, sol, bad) != null
+                    || AutoFinish.remainingCells(reg, sol, done) != null
+                    || AutoFinish.remainingCells(null, sol, st) != null
+                    || AutoFinish.remainingCells(reg, null, st) != null
+                    || AutoFinish.remainingCells(reg, sol, null) != null) {
+                System.out.println("FAIL finish invalid/solved");
+                failures++;
+            }
+            // Visibility: setting, Draft, done/locked, paused,
+            // generating and remaining count all gate the pill.
+            if (!AutoFinish.DEFAULT_ENABLED
+                    || !"finishItEnabled".equals(AutoFinish.PREF_KEY)
+                    || !AutoFinish.shouldShow(true, false, false,
+                            false, false, 2)
+                    || AutoFinish.shouldShow(false, false, false,
+                            false, false, 2)
+                    || AutoFinish.shouldShow(true, true, false,
+                            false, false, 2)
+                    || AutoFinish.shouldShow(true, false, true,
+                            false, false, 2)
+                    || AutoFinish.shouldShow(true, false, false,
+                            true, false, 2)
+                    || AutoFinish.shouldShow(true, false, false,
+                            false, true, 2)
+                    || AutoFinish.shouldShow(true, false, false,
+                            false, false, 0)) {
+                System.out.println("FAIL finish visibility");
+                failures++;
+            }
+            // Real generated board: all but last Mate placed is a
+            // forced single; empty board is not.
+            Puzzle fp = Puzzle.forLevel(41, 0);
+            int[][] fst = new int[fp.n][fp.n];
+            if (AutoFinish.remainingCells(fp.region, fp.solutionCol,
+                    fst) != null) {
+                System.out.println("FAIL finish fresh board triggers");
+                failures++;
+            }
+            for (int r = 0; r < fp.n - 1; r++)
+                fst[r][fp.solutionCol[r]] = Eliminations.MATE;
+            // The last row may still have stray candidates; X them
+            // (as a player's marks would) except the solution.
+            for (int c = 0; c < fp.n; c++)
+                if (c != fp.solutionCol[fp.n - 1]
+                        && fst[fp.n - 1][c] == Eliminations.EMPTY)
+                    fst[fp.n - 1][c] = Eliminations.MANUAL_X;
+            rem = AutoFinish.remainingCells(fp.region, fp.solutionCol,
+                    fst);
+            if (rem == null || rem.size() != 1
+                    || rem.get(0)[0] != fp.n - 1) {
+                System.out.println("FAIL finish generated endgame");
+                failures++;
+            }
+            // Stats: autofinished solves count as solved, never
+            // clean, and survive record + aggregate round-trips.
+            AttemptTracker fat = new AttemptTracker();
+            fat.reset();
+            if (!fat.isClean()) {
+                System.out.println("FAIL finish attempt clean pre");
+                failures++;
+            }
+            fat.autofinished = true;
+            if (fat.isClean()) {
+                System.out.println("FAIL autofinished is clean");
+                failures++;
+            }
+            fat.reset();
+            if (fat.autofinished || !fat.isClean()) {
+                System.out.println("FAIL autofinished reset");
+                failures++;
+            }
+            Stats.Aggregates fagg = new Stats.Aggregates();
+            Stats.Record frec = new Stats.Record(1_700_000_000_000L,
+                    "endless", 41, 7, 3, Stats.RESULT_SOLVED,
+                    100_000, 270_000, 0, 0, 0, 0, 0, true, true);
+            if (frec.clean || !frec.autofinished
+                    || !Stats.resultLabel(frec).contains("autofinished")) {
+                System.out.println("FAIL autofinished record clean");
+                failures++;
+            }
+            fagg.add(frec);
+            if (fagg.overall.solved != 1 || fagg.overall.clean != 0
+                    || fagg.overall.autofinished != 1
+                    || fagg.currentStreak != 1
+                    || fagg.firstCleanSolve != 0) {
+                System.out.println("FAIL autofinished aggregates");
+                failures++;
+            }
+            Stats.Aggregates fback =
+                    Stats.Aggregates.decode(fagg.encode());
+            String flog = Stats.appendToLog("", frec);
+            java.util.List<Stats.Record> fparsed = Stats.parseLog(flog);
+            if (fback.overall.autofinished != 1
+                    || fparsed.size() != 1
+                    || !fparsed.get(0).autofinished
+                    || fparsed.get(0).clean) {
+                System.out.println("FAIL autofinished round-trip");
+                failures++;
+            }
+            // Legacy 14-field record + 12-field bucket still decode.
+            String legacyRec = "1700000000000,endless,41,7,3,0,"
+                    + "100000,270000,0,0,0,0,0,1";
+            java.util.List<Stats.Record> lparsed =
+                    Stats.parseLog(legacyRec);
+            if (lparsed.size() != 1 || lparsed.get(0).autofinished
+                    || !lparsed.get(0).clean) {
+                System.out.println("FAIL legacy record decode");
+                failures++;
+            }
+            // GameState v3 round-trips the autofinished flag.
+            GameState fg = new GameState();
+            fg.level = 41; fg.n = 7; fg.grade = 3; fg.hearts = 3;
+            fg.state = new int[7][7];
+            fg.attempt.autofinished = true;
+            GameState fgBack = GameState.decode(fg.encode());
+            if (fgBack == null || !fgBack.attempt.autofinished) {
+                System.out.println("FAIL autofinished snapshot");
+                failures++;
+            }
+            System.out.println("finish-it tests done");
+        }
+
+
+        {
+            // v1.16 hint ladder: deduction soundness + progression.
+            int[][] reg = new int[5][5];
+            for (int r = 0; r < 5; r++) Arrays.fill(reg[r], r);
+            int[] sol = {0, 2, 4, 1, 3};
+            int[][] st = new int[5][5];
+            st[0][0] = st[1][2] = st[2][4] = Eliminations.MATE;
+            st[4][1] = Eliminations.MANUAL_X;
+            HintLadder.Deduction d =
+                    HintLadder.find(reg, sol, st);
+            if (d == null || d.technique != HintLadder.SINGLE_ROW
+                    || d.targetR != 3 || d.targetC != 1
+                    || d.highlight.size() != 5
+                    || d.step2Cells.isEmpty()) {
+                System.out.println("FAIL ladder row single");
+                failures++;
+            }
+            // Step texts: nudge names technique, reveal only at 3.
+            String e1 = HintLadder.explain(d.technique, d.key, 1);
+            String e2 = HintLadder.explain(d.technique, d.key, 2);
+            String e3 = HintLadder.explain(d.technique, d.key, 3);
+            if (!e1.contains("Row single") || e1.contains("glowing")
+                    || !e2.contains("Elimination")
+                    || !e3.contains("Reveal")
+                    || !e3.contains("glowing")) {
+                System.out.println("FAIL ladder step texts");
+                failures++;
+            }
+            // Same deduction after an unrelated mark: same key, so
+            // escalation stays free on the paid ladder.
+            st[4][0] = Eliminations.MANUAL_X;
+            HintLadder.Deduction dSame =
+                    HintLadder.find(reg, sol, st);
+            if (dSame == null || !dSame.key.equals(d.key)) {
+                System.out.println("FAIL ladder same key");
+                failures++;
+            }
+            // Progression + charging simulation (MainActivity flow):
+            // credit once at step 1, free steps 2/3, already at 3,
+            // budget of 3 ladders then exhausted, Zen unlimited.
+            int hintsUsed = 0, step = 0;
+            String key = null;
+            for (int tap = 1; tap <= 4; tap++) {
+                boolean same = key != null && key.equals(d.key);
+                int dec = HintPolicy.decide(true, same, step,
+                        false, hintsUsed);
+                if (tap == 1 && dec != HintPolicy.USE_CREDIT) failures++;
+                if ((tap == 2 || tap == 3)
+                        && dec != HintPolicy.ESCALATE_FREE) failures++;
+                if (tap == 4 && dec != HintPolicy.ALREADY_REVEALED)
+                    failures++;
+                if (dec == HintPolicy.USE_CREDIT) {
+                    hintsUsed++; step = 1; key = d.key;
+                } else if (dec == HintPolicy.ESCALATE_FREE) step++;
+            }
+            if (hintsUsed != 1 || step != 3) {
+                System.out.println("FAIL ladder charging sim hints="
+                        + hintsUsed + " step=" + step);
+                failures++;
+            }
+            // Two more ladders fit, the fourth new one is refused.
+            if (HintPolicy.decide(true, false, 0, false, 2)
+                    != HintPolicy.USE_CREDIT
+                    || HintPolicy.decide(true, false, 0, false, 3)
+                    != HintPolicy.BUDGET_EXHAUSTED
+                    || HintPolicy.decide(true, false, 0, true, 3)
+                    != HintPolicy.FREE_ZEN) {
+                System.out.println("FAIL ladder budget sim");
+                failures++;
+            }
+            // Pointing synthetic: colour 3 confined to row 3.
+            int[][] preg = new int[5][5];
+            for (int r = 0; r < 5; r++) Arrays.fill(preg[r], r);
+            preg[3][0] = 0; preg[3][2] = 1; preg[3][4] = 2;
+            HintLadder.Deduction pd = HintLadder.find(preg, sol,
+                    new int[5][5]);
+            if (pd == null || pd.technique != HintLadder.POINTING
+                    || pd.targetR != 3 || pd.targetC != 1
+                    || pd.step2Cells.size() != 3) {
+                System.out.println("FAIL ladder pointing "
+                        + (pd == null ? "null" : pd.name));
+                failures++;
+            }
+            // Blocked colour: manual X on the solution cell.
+            int[][] bst = new int[5][5];
+            bst[3][1] = Eliminations.MANUAL_X;
+            for (int c = 0; c < 5; c++)
+                if (c != 1) bst[3][c] = Eliminations.MANUAL_X;
+            HintLadder.Deduction bd = HintLadder.find(reg, sol, bst);
+            if (bd == null || bd.technique != HintLadder.BLOCKED
+                    || bd.targetR != 3 || bd.targetC != 1) {
+                System.out.println("FAIL ladder blocked");
+                failures++;
+            }
+            // Nudge fallback: regions = columns, nothing forced;
+            // labelled Nudge, one verified elimination, no fake
+            // technique name.
+            int[][] nreg = new int[5][5];
+            for (int r = 0; r < 5; r++)
+                for (int c = 0; c < 5; c++) nreg[r][c] = c;
+            HintLadder.Deduction nd = HintLadder.find(nreg, sol,
+                    new int[5][5]);
+            if (nd == null || nd.technique != HintLadder.NUDGE
+                    || !"Nudge".equals(nd.name)
+                    || nd.step2Cells.size() != 1
+                    || sol[nd.step2Cells.get(0)[0]]
+                            == nd.step2Cells.get(0)[1]
+                    || sol[nd.targetR] != nd.targetC) {
+                System.out.println("FAIL ladder nudge fallback");
+                failures++;
+            }
+            // Solved board: no deduction.
+            int[][] doneSt = new int[5][5];
+            for (int r = 0; r < 5; r++)
+                doneSt[r][sol[r]] = Eliminations.MATE;
+            if (HintLadder.find(reg, sol, doneSt) != null) {
+                System.out.println("FAIL ladder solved board");
+                failures++;
+            }
+            // Generated boards: every technique occurs, every
+            // deduction sound (target is solution, step-2 cells
+            // never solution cells outside blocked suspects).
+            int[] techCount = new int[10];
+            for (int n = 5; n <= 9; n++)
+                for (int i = 0; i < 60; i++) {
+                    Puzzle hp = Puzzle.generate(n,
+                            new Random(4242L + n * 10000 + i));
+                    for (int variant = 0; variant < 2; variant++) {
+                        int[][] hst = new int[n][n];
+                        if (variant == 1)
+                            for (int r = 0; r < n; r += 2)
+                                hst[r][hp.solutionCol[r]]
+                                        = Eliminations.MATE;
+                        HintLadder.Deduction hd = HintLadder.find(
+                                hp.region, hp.solutionCol, hst);
+                        if (hd == null) {
+                            System.out.println("FAIL ladder null n="
+                                    + n);
+                            failures++;
+                            continue;
+                        }
+                        techCount[hd.technique]++;
+                        if (hp.solutionCol[hd.targetR] != hd.targetC
+                                || hd.highlight.isEmpty()) {
+                            System.out.println("FAIL ladder unsound "
+                                    + hd.name);
+                            failures++;
+                        }
+                        if (hd.technique != HintLadder.BLOCKED)
+                            for (int[] e : hd.step2Cells)
+                                if (hp.solutionCol[e[0]] == e[1]) {
+                                    System.out.println(
+                                            "FAIL ladder elim is "
+                                            + "solution " + hd.name);
+                                    failures++;
+                                }
+                    }
+                }
+            for (int tech : new int[]{HintLadder.SINGLE_ROW,
+                    HintLadder.SINGLE_COL, HintLadder.SINGLE_REGION,
+                    HintLadder.POINTING, HintLadder.LOCKING,
+                    HintLadder.SUBSET, HintLadder.ARC}) {
+                if (techCount[tech] == 0) {
+                    System.out.println("FAIL ladder technique missing "
+                            + HintLadder.nameFor(tech, null));
+                    failures++;
+                }
+            }
+            System.out.printf("ladder techniques: row=%d col=%d "
+                    + "colour=%d pointing=%d locking=%d subset=%d "
+                    + "arc=%d nudge=%d%n",
+                    techCount[HintLadder.SINGLE_ROW],
+                    techCount[HintLadder.SINGLE_COL],
+                    techCount[HintLadder.SINGLE_REGION],
+                    techCount[HintLadder.POINTING],
+                    techCount[HintLadder.LOCKING],
+                    techCount[HintLadder.SUBSET],
+                    techCount[HintLadder.ARC],
+                    techCount[HintLadder.NUDGE]);
+            // GameState v4 round-trips ladder + budget counter.
+            GameState hg = new GameState();
+            hg.level = 41; hg.n = 7; hg.grade = 3; hg.hearts = 2;
+            hg.state = new int[7][7];
+            hg.attempt.hints = 2;
+            hg.hintStep = 2;
+            hg.hintTechnique = HintLadder.POINTING;
+            hg.hintTargetR = 3; hg.hintTargetC = 1;
+            hg.hintKey = "POINTING:region3:row3";
+            hg.hintHighlight = new boolean[7][7];
+            hg.hintHighlight[3][1] = hg.hintHighlight[3][3] = true;
+            hg.hintStep2 = new boolean[7][7];
+            hg.hintStep2[3][0] = true;
+            GameState hgBack = GameState.decode(hg.encode());
+            if (hgBack == null || hgBack.hintStep != 2
+                    || hgBack.hintTechnique != HintLadder.POINTING
+                    || hgBack.hintTargetR != 3
+                    || !"POINTING:region3:row3".equals(hgBack.hintKey)
+                    || !hgBack.hintHighlight[3][3]
+                    || !hgBack.hintStep2[3][0]
+                    || hgBack.attempt.hints != 2
+                    || hgBack.hearts != 2
+                    || HintPolicy.hintsLeft(hgBack.attempt.hints)
+                            != 1) {
+                System.out.println("FAIL ladder snapshot round-trip");
+                failures++;
+            }
+            // Legacy v3 save (pre-ladder): hints count toward the
+            // budget, hearts unchanged, ladder defaults to none
+            // (caller migrates the glowing hint to revealed).
+            String legacyV3 = "3|0|41|0|0|7|3|1|2|4|0|0|0|0|0|0|0|1"
+                    + "|60000|210000|0|270000|2,5,0,2,2,9,0,0|1"
+                    + "|" + "0".repeat(49) + "|0";
+            GameState legacy = GameState.decode(legacyV3);
+            if (legacy == null || legacy.hintStep != 0
+                    || legacy.hintR != 2 || legacy.hintC != 4
+                    || legacy.attempt.hints != 5
+                    || legacy.hearts != 1
+                    || HintPolicy.hintsLeft(legacy.attempt.hints)
+                            != 0) {
+                System.out.println("FAIL legacy v3 hint migration");
+                failures++;
+            }
+            System.out.println("hint ladder tests done");
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

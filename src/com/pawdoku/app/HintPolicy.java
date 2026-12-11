@@ -1,30 +1,56 @@
 package com.pawdoku.app;
 
 /**
- * Hint charging decision, extracted from MainActivity so the
- * heart-accounting rules are unit-testable on the JVM.
+ * Hint budget decision, v1.16. Pure Java so the JVM harness can
+ * test the accounting rules directly.
  *
- * Order matters and matches the shipped behaviour exactly:
- * no target first, then the free re-tap of an already-glowing hint
- * (even in Zen, where it must not count as another hint), then
- * free Zen hints, then the last-heart confirmation, otherwise a
- * straight one-heart charge.
+ * Hints have their own budget, separate from hearts: hearts are
+ * lost only to wrong Mates (and the opt-in timer strike), never
+ * to hints, and a hint can never fail or restart the board.
+ * Each board attempt gets {@link #BUDGET} hint ladders; one
+ * credit buys a whole ladder (nudge -> elimination -> reveal
+ * for the same deduction), so escalating a ladder already paid
+ * for is always free — even with the budget exhausted. Zen mode
+ * has unlimited ladders (they still count as hints, so a Zen
+ * solve with hints is not clean).
+ *
+ * Migration: attempts saved before v1.16 counted hint taps in
+ * the same counter. Those hints count toward the budget as-is
+ * (possibly already over it — hintsLeft clamps at 0) and hearts
+ * already spent on old hints are not refunded.
  */
 public final class HintPolicy {
     private HintPolicy() { }
 
-    public static final int NO_TARGET = 0;        // every Mate placed
-    public static final int ALREADY_SHOWING = 1;  // free, no double-charge
-    public static final int FREE_ZEN = 2;         // free, counts as a hint
-    public static final int LAST_HEART_CONFIRM = 3;
-    public static final int CHARGE_HEART = 4;
+    /** Hint ladders per board attempt (Zen: unlimited). */
+    public static final int BUDGET = 3;
 
-    public static int decide(boolean hasTarget, boolean alreadyShowing,
-                             boolean zen, int hearts) {
-        if (!hasTarget) return NO_TARGET;
-        if (alreadyShowing) return ALREADY_SHOWING;
+    public static final int NO_TARGET = 0;        // every Mate placed
+    public static final int ALREADY_REVEALED = 1; // step 3 showing, free
+    public static final int ESCALATE_FREE = 2;    // same ladder, next step
+    public static final int FREE_ZEN = 3;         // new ladder, Zen
+    public static final int BUDGET_EXHAUSTED = 4; // new ladder, no credit
+    public static final int USE_CREDIT = 5;       // new ladder, 1 credit
+
+    /** Credits left; legacy over-budget counts clamp to 0. */
+    public static int hintsLeft(int hintsUsed) {
+        return Math.max(0, BUDGET - Math.max(0, hintsUsed));
+    }
+
+    /**
+     * Order matters: no deduction first, then free escalation /
+     * already-revealed for the ladder already paid for (even in
+     * Zen, where it must not count again, and even with no
+     * credits left), then Zen, then the budget.
+     */
+    public static int decide(boolean hasDeduction,
+                             boolean sameDeduction, int currentStep,
+                             boolean zen, int hintsUsed) {
+        if (!hasDeduction) return NO_TARGET;
+        if (sameDeduction && currentStep >= 3) return ALREADY_REVEALED;
+        if (sameDeduction && currentStep >= 1) return ESCALATE_FREE;
         if (zen) return FREE_ZEN;
-        if (hearts <= 1) return LAST_HEART_CONFIRM;
-        return CHARGE_HEART;
+        if (hintsLeft(hintsUsed) <= 0) return BUDGET_EXHAUSTED;
+        return USE_CREDIT;
     }
 }

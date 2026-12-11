@@ -9,17 +9,29 @@ package com.pawdoku.app;
 public final class AttemptTracker {
     public int heartsLost, hints, drafts, strikes, mistakes, actions;
     public boolean recorded = true;
+    /**
+     * v1.15: the player tapped "Finish it" and the remaining
+     * forced Mates were placed for them. The solve still counts
+     * (streak, daily lock, totals) but is never a clean solve.
+     */
+    public boolean autofinished;
 
     /** Fresh attempt: counters zeroed, not yet recorded. */
     public void reset() {
         heartsLost = hints = drafts = 0;
         strikes = mistakes = actions = 0;
         recorded = false;
+        autofinished = false;
     }
 
-    /** Clean: no hearts lost, no hints, no mistakes (Zen included). */
+    /**
+     * Clean: no hearts lost, no hints, no mistakes (Zen included),
+     * and not autofinished — Finish it places Mates for the
+     * player, however forced they were.
+     */
     public boolean isClean() {
-        return heartsLost == 0 && hints == 0 && mistakes == 0;
+        return heartsLost == 0 && hints == 0 && mistakes == 0
+                && !autofinished;
     }
 
     /**

@@ -1,11 +1,12 @@
 # Matedoku — Shared Specification
 
-**Status:** Draft 0.5 — target spec for Android + web parity (2026-12-11, updated for Android v1.14)
+**Status:** Draft 0.6 — target spec for Android + web parity (2026-12-11, updated for Android v1.16)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
 **Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
 notably `Puzzle.java`, `GameTimer.java`, `Eliminations.java`, `Stats.java`,
-`GameState.java`, `DraftLimit.java`, `ScreenAwake.java`, `UiSpec.java`) where this document says "Android reference". The web app is
+`GameState.java`, `DraftLimit.java`, `ScreenAwake.java`, `AutoFinish.java`,
+`HintLadder.java`, `HintPolicy.java`, `UiSpec.java`) where this document says "Android reference". The web app is
 reviewed separately; known web divergences are listed in §12 as convergence
 TODOs, not as spec.
 
@@ -70,9 +71,10 @@ placed Mates count toward the win; draft ghosts never do (§6).
   difficulty change); a discarded board is not replayable, and discarding
   records the attempt (§11).
 - **Zen:** a modifier, not a separate board type. In Zen there is **no
-  strike pressure and no timer pressure**: wrong placements and hints cost
-  no hearts, and the timer accrues elapsed time for stats only, with no
-  timeout consequence (§§3–5).
+  strike pressure and no timer pressure**: wrong placements cost no
+  hearts, hint ladders are **unlimited** (no hint budget, §4), and the
+  timer accrues elapsed time for stats only, with no timeout consequence
+  (§§3–5).
 
 ## 3. Hearts and strikes
 
@@ -96,27 +98,90 @@ placed Mates count toward the win; draft ghosts never do (§6).
 - Restarting after strikes does **not** break the daily streak: eventually
   solving the daily board counts for the streak regardless of how many
   attempts it took.
-- Hints also cost hearts (§4) and count against the same pool; a hint that
-  spends the last heart is subject to the confirmation rule in §4 rather
-  than silently restarting the board.
-- A timeout in "timeout costs a strike" timer mode costs one heart (§5) and
-  follows the same third-strike restart rule.
-- **Zen:** no hearts are ever lost — wrong placements and hints are free and
-  there is no strike restart. (Mistakes may still be recorded in stats; see
-  §11 on clean solves.)
+- **Hints never cost hearts** (§4). Hearts are lost **only** to wrong
+  Mate placements — with one opt-in exception: a timeout in "timeout
+  costs a strike" timer mode (§5), which the player must explicitly
+  enable, costs one heart and follows the same third-strike restart
+  rule. There is no last-heart hint flow: a hint can never fail or
+  restart the board.
+- **Zen:** no hearts are ever lost — wrong placements are free, hint
+  ladders are unlimited (§4), and there is no strike restart. (Mistakes
+  and hints may still be recorded in stats; see §11 on clean solves.)
 
-## 4. Hints
+## 4. Hints — the three-step ladder and hint budget
 
-- A hint **reveals/glows a correct cell** (a solution cell not yet correctly
-  placed) so the player can place the Mate there.
-- A hint **costs one heart**; in Zen mode hints are **free**.
-- Re-tapping/re-requesting the **same** hint must **not** charge twice: the
-  charge is per distinct hinted cell per attempt, not per tap.
-- If a hint would spend the player's **last heart**, the app must ask for
-  **confirmation** before charging, making clear the consequence, so a stray
-  tap cannot end the attempt.
-- Hint usage is recorded in stats (§11); a solve using any hint is not a
-  clean solve.
+Hints are a **ladder**, not a one-tap reveal, and they run on their own
+budget, **separate from hearts** (Android reference: `HintLadder.java`,
+`HintPolicy.java`).
+
+- **Budget:** each board attempt gets **3 hint ladders**
+  (`HintPolicy.BUDGET`); the Hint button badge shows credits left. In
+  **Zen mode ladders are unlimited** (but still count as hints, so a Zen
+  solve with hints is not clean). The budget refills with each fresh
+  attempt (restart, heart-exhaustion retry, new board).
+- **One credit buys a whole ladder** for one deduction, in three steps:
+  1. **Nudge** — the technique name plus the highlighted row / column /
+     colour (unit and relevant candidates). No answer cell is named.
+  2. **Elimination** — the forced-X squares are ringed.
+  3. **Reveal** — the Mate's square glows.
+  Escalating the **same** deduction to the next step is **always free**,
+  even with the budget exhausted; re-tapping an already-revealed ladder
+  is free and counts nothing again. A **new** deduction (the previous one
+  resolved or superseded) starts a new ladder and costs a new credit.
+  With no credits left, a new-ladder tap is **refused** — hearts and
+  board untouched. Marking an elimination or an unrelated X keeps the
+  same deduction current, so escalation stays on the paid ladder.
+- **Hints never cost hearts** and can never fail or restart the board
+  (§3). There is no last-heart hint confirmation.
+- **Deductions are computed from the player's current marks**, simplest
+  technique first, mirroring the grader tiers (§8) on the current
+  candidate grid (empty or draft-ghost cells not eliminated by a placed
+  Mate; manual X and wrong-guess red X count as eliminations): blocked
+  unit → row/column/colour single → pointing → locking → subset pair →
+  arc consistency. Deep multi-step contradiction (Master) is **not**
+  searched; such boards fall back to an honestly-labelled **Nudge**
+  (the colour with fewest candidates, one verified elimination) rather
+  than a faked technique.
+- **Soundness:** every deduction's reveal target must be a true solution
+  cell, and every step-2 elimination cell must be verified **not** to be
+  a solution cell before the deduction is shown. A deduction whose
+  eliminations would include the solution (only possible when a manual X
+  contradicts the board) must be skipped, never shown; the blocked-unit
+  deduction instead rings the suspect marks blocking the Mate.
+- Hint usage (ladders used) is recorded in stats (§11); a solve using
+  **any** hint step is not a clean solve.
+- **Migration:** attempts saved before the budget existed counted hint
+  taps in the same counter; those hints count toward the budget as-is
+  (credits left clamp at 0 if already over) and hearts already spent on
+  old hints are not refunded (§11.1).
+
+## 4.1 Finish it — forced endgame
+
+When the endgame is already trivial, the player may let the app place the
+last Mates (Android reference: `AutoFinish.java`).
+
+- A **Finish it** control appears only when **at least one Mate remains**
+  and **every** remaining Mate is a forced single **right now,
+  simultaneously**: each remaining row's candidate set is exactly its
+  solution cell (which also makes it the sole candidate of its column and
+  region). Candidates are empty or draft-ghost cells not eliminated by a
+  placed Mate (row/column/region/touching, §7); **manual X and
+  wrong-guess red X count as eliminations**, draft ghosts never eliminate
+  anything (a ghost on a non-solution candidate can keep the control
+  hidden; a ghost on the solution cell is overwritten).
+- This is **not a singles cascade**: if placing one forced Mate would
+  only then force the next, real (if easy) deduction remains and the
+  control must stay hidden. A manual X on a solution cell contradicts the
+  board and hides the control until the mark is removed.
+- Tapping Finish it places every remaining forced Mate (short cascade,
+  input locked, draft ghosts cleared) with **no heart cost**. The solve
+  counts normally — daily lock and streaks included — but the attempt is
+  recorded as **autofinished** and is **never a clean solve** (§11),
+  whatever else the attempt looked like. Completion, share text, stats,
+  and history must mark autofinished solves as such.
+- The control is hidden in Draft mode, while manually paused, while
+  generating, and on a solved/locked board. It is controlled by a
+  **Settings toggle, default on**; Help explains it.
 
 ## 5. Timer and par
 
@@ -372,11 +437,19 @@ and definitions must not.
 - **Per-board log:** one record per finished/abandoned attempt capturing at
   least: timestamp, mode (daily/endless, level where applicable), size,
   grade, result (solved / restarted / abandoned), time, par, hearts lost,
-  hints spent, drafts used, strikes, restarts, and whether the solve was
-  **clean**.
-- **Clean solve:** solved with no hearts lost, no hints, and no mistakes.
-  (In Zen, mistakes can occur without hearts lost, so clean must check
-  mistakes explicitly, not just hearts.)
+  hints spent (ladders used, §4), drafts used, strikes, restarts, whether
+  the solve was **clean**, and whether it was **autofinished** (§4.1).
+  Pre-autofinished records (14 fields) still decode, defaulting
+  autofinished to false.
+- **Clean solve:** solved with no hearts lost, no hints, no mistakes, and
+  **not autofinished** — Finish it places Mates for the player, so an
+  autofinished solve is never clean, and recording must force
+  clean=false for autofinished records whatever the caller said. (In Zen,
+  mistakes and hints can occur without hearts lost, so clean must check
+  them explicitly, not just hearts.)
+- **Autofinished aggregate:** solved-via-Finish-it is counted as a subset
+  of solved, alongside the clean count, and history rows label such
+  solves (e.g. "Solved · autofinished").
 - **Aggregates:** attempts, solves, clean solves, restarts, abandonments,
   hearts/hints/drafts/strikes totals, total time, and **time-vs-par** (mean
   of time/par over solved attempts; 1.00× = exactly par).
@@ -427,10 +500,13 @@ is spec):
   explicit New puzzle / Restart / size / difficulty change discards it.
 - A slot persists: mode/level/difficulty preference/daily date, size and
   grade, the full cell grid (manual X, Mates, red wrong-X, drafts),
-  hearts, active hint target, draft-mode toggle, manual-pause and
+  hearts, active hint target and hint-ladder state (step, technique, key,
+  highlight and step-2 masks; the hint budget itself is the attempt hint
+  counter), draft-mode toggle, manual-pause and
   done/solved flags, board restart count, timer elapsed/remaining/
   overtime/par, attempt counters (hearts lost, hints, drafts, strikes,
-  mistakes, actions) with a recorded flag, and the **full undo stack**.
+  mistakes, actions, autofinished flag) with a recorded flag, and the
+  **full undo stack**.
   Board identity is by deterministic regeneration (level + difficulty, or
   daily date), so regions/solution are identical after restore. A solved
   Daily slot restores as the locked final board (§2); pre-snapshot solves
@@ -442,12 +518,17 @@ is spec):
   state, and view/gesture state.
 - Snapshot wire format is **versioned** (Android reference:
   `GameState.encode/decode`). **v2** (Android v1.13) adds the
-  double-tap-exits-draft setting; **v1 saves still decode**, with that
-  setting defaulting on, and over-cap legacy ghosts are trimmed on
-  restore (§6). The draft ghost cap is derived from board size, so no
-  draft count is persisted beyond the ghosts in the cell grid. A future
-  format bump must keep decoding the previous version or record the
-  migration here.
+  double-tap-exits-draft setting; **v3** (Android v1.15) adds the attempt
+  autofinished flag; **v4** (Android v1.16) adds the hint-ladder state.
+  **Older saves still decode**: v1 defaults double-tap-exits-draft on,
+  pre-v3 defaults autofinished false, and pre-v4 has no ladder — a legacy
+  glowing hint migrates to a revealed ladder, already-used hints count
+  toward the §4 budget (clamped at 0 left), and hearts are unchanged
+  (no refund for hearts spent on old hints). Over-cap legacy ghosts are
+  trimmed on restore (§6). The draft ghost cap is derived from board
+  size, so no draft count is persisted beyond the ghosts in the cell
+  grid. A future format bump must keep decoding the previous version or
+  record the migration here.
 - Snapshots are written on every mutation and on pause/backgrounding. A
   **corrupt snapshot falls back to a fresh board** — never a partial
   restore, never a crash. **Global settings win** over snapshot copies on
@@ -479,6 +560,10 @@ is spec):
 - [ ] **Golden vectors missing.** Neither platform yet asserts §10.2 vectors;
       add them before/with the web daily-seeding change so convergence is
       provable, not eyeballed.
+- [ ] **Hearts/hints/Finish-it parity.** Web must converge to Draft 0.6:
+      hints never cost hearts, 3-ladder budget (Zen unlimited) with the
+      three-step ladder, hearts lost only to wrong Mates (plus opt-in
+      timer strike), and Finish it with autofinished-never-clean stats.
 - [ ] **Stats parity audit.** Confirm web records the full §11 per-board
       field set (including drafts/strikes/restarts/clean) and that personal
       reset on web preserves settings, in-progress board, and level
@@ -538,7 +623,12 @@ marketing copy live in sheets/menus, not on the main screen.
   tablets/desktop don't balloon it; desktop browser may expand only on
   clearly non-mobile viewports).
 - **Bottom action row:** **Undo / Hint / Draft** only, near the bottom,
-  finger-sized targets (≥48dp-equivalent). The Draft button carries the
+  finger-sized targets (≥48dp-equivalent). The Hint button carries a
+  **credits-left badge** for the §4 hint budget (unlimited in Zen), and
+  ladder steps show a banner naming the step (nudge / elimination /
+  reveal) and technique. The **Finish it** pill (§4.1), when it appears,
+  floats above the action bar so the board and controls never shift. The
+  Draft button carries the
   `count/limit` ghost badge and the info-bar DRAFT chip shows
   `DRAFT count/limit` while Draft is on (§6); Settings has a dedicated
   Draft section (allow toggle, limit table + live count, double-tap
@@ -567,7 +657,8 @@ marketing copy live in sheets/menus, not on the main screen.
 - **Completion sheet** (same design for Daily and Endless, reopenable for
   a locked Daily): brand/logo, headline, grade pill with its technique
   descriptor (§8), a **time-vs-par bar** with the under/over delta,
-  hearts + hints + clean-solve indication, flame streak, logbook summary
+  hearts + hints + clean-solve indication (autofinished solves labelled
+  as such, never clean, §4.1), flame streak, logbook summary
   rows, and **Share** plus the mode's next action (Endless/Done after a
   Daily; Done/Next puzzle after Endless). Frappé palette, the §13 icon set,
   scrollable and responsive — not a title-plus-message text dump.
@@ -576,7 +667,8 @@ marketing copy live in sheets/menus, not on the main screen.
   daily calendar), mastery-by-grade and by-size rows, a recommendation,
   and **recent-board history rows** showing result label/icon (Solved /
   Restarted / Abandoned, abandoned visually distinct), mode/date (no level numbers, §2),
-  grade, size, time vs par, hearts lost, hints, and drafts — structured
+  grade, size, time vs par, hearts lost, hints, drafts, and an
+  autofinished marker where applicable — structured
   rows, never a monospace text dump. The §11 data definitions are shared
   even where presentation richness differs (§12.2).
 
@@ -604,6 +696,18 @@ marketing copy live in sheets/menus, not on the main screen.
 
 ### Changelog
 
+- **Draft 0.6 (2026-12-11):** Encodes the Android v1.15/v1.16 semantics —
+  a **breaking hearts/hint rule change** (§14), owner-directed: **Finish
+  it** forced-endgame placement when every remaining Mate is a
+  simultaneous forced single, autofinished solves never clean (§§4.1,
+  11); hints become a **three-step ladder** (nudge → elimination →
+  reveal) on a **separate budget of 3 ladders per attempt, Zen
+  unlimited**, and **hints never cost hearts** — hearts are lost only to
+  wrong Mates plus the opt-in timer strike (§§2–4). Snapshot codec v3
+  (autofinished) and v4 (hint ladder) with legacy migration (§11.1);
+  stats records/aggregates gain autofinished (§11). No change to grades,
+  par, or daily seeding. Web must converge to §§3–4.1 (recorded here as
+  the target; §12.1 audit applies).
 - **Draft 0.5 (2026-12-11):** Encodes the Android v1.14 keep-screen-awake
   behaviour (§12.2): `FLAG_KEEP_SCREEN_ON` on the activity and sheet
   windows while foregrounded, cleared on pause, Settings → Keep screen
