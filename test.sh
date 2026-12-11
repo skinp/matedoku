@@ -20,9 +20,9 @@ for tool in java javac; do
 done
 
 rm -rf build/test-classes && mkdir -p build/test-classes
-# Every src class except the Android UI (MainActivity) is pure Java.
+# Pure-Java classes only: skip every src file importing android.*
 # shellcheck disable=SC2046
 javac -d build/test-classes \
-    $(find src -name '*.java' ! -name 'MainActivity.java' | sort) \
+    $(for f in $(find src -name '*.java' | sort); do grep -L '^import android' "$f"; done) \
     test/TestHarness.java
 java -cp build/test-classes TestHarness

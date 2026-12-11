@@ -3974,242 +3974,21 @@ public class MainActivity extends Activity {
     // No emoji in the chrome: every control is a small vector-style
     // drawing in the Frappé palette, with a content description.
 
-    /** Logo: centred 3x3 colour blocks, Mate on the centre block.
-     *  Matches the launcher icon (tools/IconGen.java); the old 5x5
-     *  mark cropped badly under Pixel adaptive-icon masks. */
-    static final int[][] LOGO_REGIONS = {
-            {0, 0, 5},
-            {3, 7, 5},
-            {3, 2, 2},
-    };
 
-    private Bitmap loadMatePiece() {
-        try {
-            int id = getResources().getIdentifier(
-                    "mate_piece", "drawable", getPackageName());
-            if (id != 0)
-                return BitmapFactory.decodeResource(getResources(), id);
-        } catch (Exception ignored) { }
-        return null;
-    }
+
 
     /** Block-grid logo mark: 3x3 coloured blocks, Mate centre. */
-    class LogoView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Bitmap mate = loadMatePiece();
-        LogoView(android.content.Context ctx) { super(ctx); }
-        @Override protected void onDraw(Canvas canvas) {
-            float size = Math.min(getWidth(), getHeight());
-            float ox = (getWidth() - size) / 2f, oy = (getHeight() - size) / 2f;
-            drawLogo(canvas, paint, mate, ox, oy, size);
-        }
-    }
-
-    static void drawLogo(Canvas canvas, Paint paint, Bitmap mate,
-                         float ox, float oy, float size) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(CRUST);
-        RectF bounds = new RectF(ox, oy, ox + size, oy + size);
-        canvas.drawRoundRect(bounds, size * 0.16f, size * 0.16f, paint);
-        // 3x3 grid centred with generous padding, as on the launcher
-        float grid = size * 0.72f;
-        float gx = ox + (size - grid) / 2f, gy = oy + (size - grid) / 2f;
-        float cell = grid / 3f;
-        float gap = Math.max(1f, grid * 0.018f);
-        for (int r = 0; r < 3; r++)
-            for (int c = 0; c < 3; c++) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(REGION_COLORS[LOGO_REGIONS[r][c]]);
-                float x = gx + c * cell + gap, y = gy + r * cell + gap;
-                canvas.drawRoundRect(new RectF(x, y, x + cell - 2 * gap,
-                        y + cell - 2 * gap), cell * 0.16f, cell * 0.16f,
-                        paint);
-            }
-        // subtle X marks, like a game in progress
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(Math.max(1.5f, grid * 0.016f));
-        paint.setColor(0xB3232634);
-        int[][] xs = {{0, 2}, {2, 0}};
-        for (int[] rc : xs) {
-            float cx = gx + (rc[1] + 0.5f) * cell;
-            float cy = gy + (rc[0] + 0.5f) * cell;
-            float m = cell * 0.17f;
-            canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
-            canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
-        }
-        // Mate on the centre block, large enough to read small
-        if (mate != null) {
-            float inset = cell * 0.07f;
-            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG
-                    | Paint.FILTER_BITMAP_FLAG);
-            canvas.drawBitmap(mate, null, new RectF(
-                    gx + cell + inset, gy + cell + inset,
-                    gx + 2 * cell - inset, gy + 2 * cell - inset), bp);
-        }
-    }
 
 
-    /**
-     * Help mini-board diagram (v1.12): a real contiguous-region
-     * 5x5 with one Mate placed, so the faint auto-X marks show
-     * exactly what a Mate eliminates — its row, column, colour
-     * region and touching squares. One bold manual X and one
-     * translucent draft ghost complete the legend in situ.
-     */
-    class HelpDiagramView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Bitmap mate = loadMatePiece();
-        private final int[][] region = {
-                {0, 1, 2, 3, 4},
-                {1, 1, 2, 3, 4},
-                {1, 2, 0, 3, 4},
-                {1, 2, 3, 3, 4},
-                {1, 2, 3, 4, 4},
-        };
-        HelpDiagramView(android.content.Context ctx) { super(ctx); }
-        @Override protected void onDraw(Canvas canvas) {
-            int n = 5, mateR = 2, mateC = 2;
-            float size = Math.min(getWidth(), getHeight());
-            float ox = (getWidth() - size) / 2f;
-            float oy = (getHeight() - size) / 2f;
-            float cell = size / n;
-            float gap = Math.max(1.5f, cell * 0.045f);
-            for (int r = 0; r < n; r++)
-                for (int c = 0; c < n; c++) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(REGION_COLORS[region[r][c]]);
-                    float x = ox + c * cell + gap;
-                    float y = oy + r * cell + gap;
-                    canvas.drawRoundRect(new RectF(x, y,
-                            x + cell - 2 * gap, y + cell - 2 * gap),
-                            cell * 0.18f, cell * 0.18f, paint);
-                }
-            // faint auto-X: row + column + region + touching squares
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            for (int r = 0; r < n; r++)
-                for (int c = 0; c < n; c++) {
-                    if (r == mateR && c == mateC) continue;
-                    boolean auto = r == mateR || c == mateC
-                            || region[r][c] == region[mateR][mateC]
-                            || (Math.abs(r - mateR) <= 1
-                                    && Math.abs(c - mateC) <= 1);
-                    if (!auto) continue;
-                    float cx = ox + (c + 0.5f) * cell;
-                    float cy = oy + (r + 0.5f) * cell;
-                    float m = cell * 0.16f;
-                    paint.setStrokeWidth(Math.max(1.5f, cell * 0.045f));
-                    paint.setColor(0x80232634);
-                    canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
-                    canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
-                }
-            // bold manual X (bottom-left, not auto-eliminated)
-            {
-                float cx = ox + 0.5f * cell, cy = oy + 4.5f * cell;
-                float m = cell * 0.20f;
-                paint.setStrokeWidth(Math.max(2f, cell * 0.07f));
-                paint.setColor(0xE6232634);
-                canvas.drawLine(cx - m, cy - m, cx + m, cy + m, paint);
-                canvas.drawLine(cx - m, cy + m, cx + m, cy - m, paint);
-            }
-            // draft ghost (bottom-right): translucent Mate
-            if (mate != null) {
-                Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG
-                        | Paint.FILTER_BITMAP_FLAG);
-                bp.setAlpha(110);
-                float inset = cell * 0.10f;
-                canvas.drawBitmap(mate, null, new RectF(
-                        ox + 4 * cell + inset, oy + 4 * cell + inset,
-                        ox + 5 * cell - inset, oy + 5 * cell - inset), bp);
-                bp.setAlpha(255);
-                canvas.drawBitmap(mate, null, new RectF(
-                        ox + mateC * cell + inset,
-                        oy + mateR * cell + inset,
-                        ox + (mateC + 1) * cell - inset,
-                        oy + (mateR + 1) * cell - inset), bp);
-            }
-        }
-    }
+
+
+
+
 
     /** Three hearts, nothing else. Zen shows an infinity mark. */
-    class HeartsView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int hearts = 3;
-        boolean zen;
-        float scale = 1f;
-        private float sdp(float v) { return dp(v * scale); }
-        HeartsView(android.content.Context ctx) { super(ctx); }
-        @Override protected void onDraw(Canvas canvas) {
-            float cy = getHeight() / 2f;
-            if (zen) {
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(SUBTEXT);
-                paint.setTextSize(sdp(18));
-                paint.setTextAlign(Paint.Align.RIGHT);
-                canvas.drawText("∞", getWidth(), cy + sdp(6), paint);
-                return;
-            }
-            int filled = UiSpec.filledHearts(hearts);
-            // Right-aligned: last heart flush with board right edge.
-            float slot = sdp(22);
-            float x0 = getWidth() - slot * 3;
-            for (int i = 0; i < 3; i++) {
-                float cx = x0 + slot * (i + 0.5f);
-                Path heart = heartPath(cx, cy, sdp(8));
-                if (i < filled) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(0xFFE78284); // Frappé red
-                    canvas.drawPath(heart, paint);
-                } else {
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(sdp(1.6f));
-                    paint.setColor(SURFACE0);
-                    canvas.drawPath(heart, paint);
-                }
-            }
-        }
-        private Path heartPath(float cx, float cy, float r) {
-            Path p = new Path();
-            p.moveTo(cx, cy + r * 0.95f);
-            p.cubicTo(cx - r * 1.5f, cy - r * 0.1f, cx - r * 0.85f,
-                    cy - r * 1.15f, cx, cy - r * 0.35f);
-            p.cubicTo(cx + r * 0.85f, cy - r * 1.15f, cx + r * 1.5f,
-                    cy - r * 0.1f, cx, cy + r * 0.95f);
-            p.close();
-            return p;
-        }
-    }
 
-    /** Placed-Mate progress bubbles: filled = placed, hollow = to go. */
-    class BubblesView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        int total = 7, filled = 0;
-        float scale = 1f;
-        private float sdp(float v) { return dp(v * scale); }
-        BubblesView(android.content.Context ctx) { super(ctx); }
-        @Override protected void onDraw(Canvas canvas) {
-            if (total <= 0) return;
-            // Left-aligned: first bubble flush with board left edge.
-            float slot = Math.min((float) getWidth() / total, sdp(15));
-            float r = Math.min(sdp(4.5f), slot * 0.36f);
-            float cy = getHeight() / 2f;
-            int done = UiSpec.filledBubbles(filled, total);
-            for (int i = 0; i < total; i++) {
-                float cx = r + 1 + slot * i;
-                if (i < done) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(0xFFCA9EE6); // mauve
-                    canvas.drawCircle(cx, cy, r, paint);
-                } else {
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(sdp(1.4f));
-                    paint.setColor(SURFACE0);
-                    canvas.drawCircle(cx, cy, r, paint);
-                }
-            }
-        }
-    }
+
+
 
     /**
      * Drawn icon button, one consistent Lucide-style outline set
@@ -4682,7 +4461,7 @@ public class MainActivity extends Activity {
 
         BoardView(android.content.Context ctx) {
             super(ctx);
-            matePiece = loadMatePiece(); // null -> ⚓ fallback in onDraw
+            matePiece = Assets.loadMatePiece(ctx); // null -> ⚓ fallback in onDraw
         }
 
         @Override
