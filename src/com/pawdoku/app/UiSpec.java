@@ -157,6 +157,19 @@ public final class UiSpec {
     }
 
     /**
+     * Info-bar size label (v1.34): plain size in Daily/Endless;
+     * Campaign appends the ladder position so the level is
+     * visible without opening the game menu.
+     */
+    public static String infoSizeLabel(int size, boolean campaignMode,
+                                       int campaignLevel, int totalLevels) {
+        String base = size + "\u00D7" + size;
+        return campaignMode
+                ? base + " \u00B7 Lv " + campaignLevel + "/" + totalLevels
+                : base;
+    }
+
+    /**
      * First endless level of each board-size band (see
      * Puzzle.sizeForLevel). The game sheet's size selector jumps to
      * this level, preserving the existing level/size semantics.

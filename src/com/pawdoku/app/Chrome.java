@@ -488,9 +488,14 @@ void updateStatus() {
             ? "Difficulty " + Puzzle.gradeName(grade) + ", "
               + Puzzle.gradeDescriptor(grade) : "Difficulty");
 
-    int size = host.puzzle != null ? host.puzzle.n : Puzzle.sizeForLevel(host.level);
-    host.sizeView.setText(size + "×" + size);
-    host.sizeView.setContentDescription(size + " by " + size + " grid");
+    int size = host.puzzle != null ? host.puzzle.n
+            : host.campaignMode ? Campaign.sizeFor(host.campaignLevel)
+            : Puzzle.sizeForLevel(host.level);
+    host.sizeView.setText(UiSpec.infoSizeLabel(size, host.campaignMode,
+            host.campaignLevel, Campaign.TOTAL_LEVELS));
+    host.sizeView.setContentDescription(size + " by " + size + " grid"
+            + (host.campaignMode ? ", Campaign level " + host.campaignLevel
+                    + " of " + Campaign.TOTAL_LEVELS : ""));
     int streak = host.dailyMode ? host.effectiveDailyStreak()
             : (host.stats != null ? host.stats.currentStreak : 0);
     host.streakView.setText(String.valueOf(streak));

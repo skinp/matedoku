@@ -856,7 +856,10 @@ Top to bottom, portrait:
    leftover height.
 3. **Info bar:** `timer · difficulty pill · size · [DRAFT chip] ·
    flame + number`, in that order. Difficulty pill and grid size
-   (e.g. `7×7`) are **separate** elements. No repeated "Daily" text
+   (e.g. `7×7`) are **separate** elements. In Campaign the size
+   label appends the ladder position (v1.34, e.g. `7×7 · Lv 42/200`)
+   so the level is visible without opening the game menu;
+   Daily/Endless show the plain size. No repeated "Daily" text
    (the game pill carries it), no hearts or hit bubbles here. The
    DRAFT chip (`DRAFT count/limit`, mauve) appears only in Draft
    mode.

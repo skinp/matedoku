@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.34 (versionCode 35) — 2026-12-11
+
+Campaign level shown in the info bar next to the grid
+size (e.g. "7x7 · Lv 42/200"); Daily/Endless unchanged.
+
 ## 1.33 (versionCode 34) — 2026-12-11
 
 Launch opens Daily by default; when today's Daily is

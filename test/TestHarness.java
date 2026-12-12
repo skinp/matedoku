@@ -2412,6 +2412,9 @@ public class TestHarness {
             StringBuilder old=new StringBuilder();for(int i=0;i<120;i++)old.append(i==2?'3':'0');
             int[] migrated=Campaign.decodeStars(old.toString());
             if(migrated[3]!=3||migrated[121]!=0||migrated[200]!=0){System.out.println("FAIL campaign stars migration");failures++;}
+            // Info-bar label v1.34: level shown only in Campaign.
+            if(!"7\u00D77 \u00B7 Lv 42/200".equals(UiSpec.infoSizeLabel(7,true,42,200))
+                    ||!"7\u00D77".equals(UiSpec.infoSizeLabel(7,false,42,200))){System.out.println("FAIL info size label");failures++;}
             GameState g=new GameState();g.n=7;g.state=new int[7][7];g.campaignMode=true;g.campaignLevel=42;
             GameState gb=GameState.decode(g.encode());
             if(gb==null||!gb.campaignMode||gb.campaignLevel!=42){System.out.println("FAIL gamestate v9");failures++;}
