@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.35 (versionCode 36) — 2026-12-11
+
+Game pill sizes to its text; Campaign pill no longer
+collides with the chevron or spills the level digit
+(level stays in the info bar as Lv N/200).
+
 ## 1.34 (versionCode 35) — 2026-12-11
 
 Campaign level shown in the info bar next to the grid

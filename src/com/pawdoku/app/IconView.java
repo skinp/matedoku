@@ -64,10 +64,21 @@ class IconView extends View {
         paint.setColor(ink);
         switch (type) {
             case GAME: { // pill: blocks + mode text + chevron
-                canvas.drawRoundRect(new RectF(cx - sdp(46), cy - sdp(15),
-                        cx + sdp(46), cy + sdp(15)), sdp(11), sdp(11), paint);
+                // Pill sizes to its text (v1.35): fixed width let
+                // "Campaign" collide with the chevron and spill
+                // the level digit outside the pill.
+                String mode = modeText != null ? modeText : "Daily";
+                paint.setTextSize(sdp(13));
+                paint.setTypeface(Typeface.DEFAULT_BOLD);
+                float textW = paint.measureText(mode);
+                float pillW = Math.min(w - sdp(4),
+                        sdp(24) + textW + sdp(26));
+                float pillL = sdp(2), pillR = pillL + pillW;
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawRoundRect(new RectF(pillL, cy - sdp(15),
+                        pillR, cy + sdp(15)), sdp(11), sdp(11), paint);
                 float cell = sdp(9);
-                float x0 = cx - sdp(40), y0 = cy - cell;
+                float x0 = pillL + sdp(6), y0 = cy - cell;
                 int[] cols = {0, 5, 3, 7};
                 paint.setStyle(Paint.Style.FILL);
                 for (int i = 0; i < 4; i++) {
@@ -83,15 +94,15 @@ class IconView extends View {
                 paint.setTextSize(sdp(13));
                 paint.setTypeface(Typeface.DEFAULT_BOLD);
                 paint.setTextAlign(Paint.Align.LEFT);
-                canvas.drawText(modeText != null ? modeText : "Daily",
-                        cx - sdp(16), cy + sdp(4.5f), paint);
+                canvas.drawText(mode, pillL + sdp(30),
+                        cy + sdp(4.5f), paint);
                 paint.setTypeface(Typeface.DEFAULT);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(sdp(2.2f));
                 Path chev = new Path();
-                chev.moveTo(cx + sdp(34), cy - sdp(5));
-                chev.lineTo(cx + sdp(39), cy);
-                chev.lineTo(cx + sdp(34), cy + sdp(5));
+                chev.moveTo(pillR - sdp(14), cy - sdp(5));
+                chev.lineTo(pillR - sdp(9), cy);
+                chev.lineTo(pillR - sdp(14), cy + sdp(5));
                 canvas.drawPath(chev, paint);
                 break;
             }

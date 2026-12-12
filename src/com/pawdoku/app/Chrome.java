@@ -505,7 +505,7 @@ void updateStatus() {
     host.streakView.setContentDescription(streakDesc);
     if (host.streakBox != null) host.streakBox.setContentDescription(streakDesc);
     if (host.gameButton != null) {
-        host.gameButton.modeText = host.dailyMode ? "Daily" : host.campaignMode ? "Campaign "+host.campaignLevel : "Endless";
+        host.gameButton.modeText = host.dailyMode ? "Daily" : host.campaignMode ? "Campaign" : "Endless";
 host.gameButton.setContentDescription("Game menu");
         host.gameButton.invalidate();
     }
