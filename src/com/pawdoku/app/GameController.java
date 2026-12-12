@@ -143,6 +143,28 @@ void dealLockedDaily(Puzzle p) {
     long now = System.currentTimeMillis();
     host.timer.restore(par, elapsed, par - elapsed, elapsed > par, now);
 }
+/** Completed campaign level revisited (v1.48): show the solved
+ *  board, never a blank reset. Replay is manual opt-in only
+ *  (game-menu Replay level / Restart). Solution display is
+ *  reconstructed deterministically; best time shown. */
+void dealCompletedCampaign(Puzzle p, int level) {
+    host.clearHintLadder();
+    host.state = new int[p.n][p.n];
+    for (int r = 0; r < p.n; r++)
+        host.state[r][p.solutionCol[r]] = Eliminations.MATE;
+    host.catsPlaced = p.n;
+    host.hearts = GameConfig.HEARTS_PER_ATTEMPT;
+    host.draftMode = false;
+    host.manualPaused = false;
+    host.boardDone = true;
+    host.boardSolved = true;
+    resetAttempt();
+    host.attempt.recorded = true;
+    long par = Puzzle.parSeconds(p.n, p.grade()) * 1000L;
+    long elapsed = host.campaignBestMs[level];
+    host.timer.restore(par, elapsed, par - elapsed, elapsed > par,
+            System.currentTimeMillis());
+}
 void loadLevel(final int lvl) { loadLevel(lvl, true); }
 void loadLevel(final int lvl, boolean abandonCurrent) {
     loadLevel(lvl, abandonCurrent, host.diffPref);
@@ -259,7 +281,9 @@ void loadCampaign(int lvl, boolean abandonCurrent) {
     final int level=host.campaignLevel;
     host.genPool.execute(() -> { final Puzzle p=Campaign.boardFor(level);
         host.ui.post(() -> { if(generation!=host.loadGeneration)return; host.puzzle=p;host.generating=false;
-            if(resume&&snapshot.n==p.n)applySnapshot(snapshot);else dealFresh(p);
+            if(resume&&snapshot.n==p.n&&!snapshot.boardDone)applySnapshot(snapshot);
+            else if(host.campaignStars[level]>0)dealCompletedCampaign(p,level);
+            else dealFresh(p);
             host.save();host.persistGameState();host.updateStatus();host.updateDraftUi();host.board.invalidate();
             if(host.boardDone&&!host.boardSolved)lose(); }); });
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.48 (versionCode 49) — 2026-12-11
+
+- Campaign: revisiting a completed level (swipe/menu) shows the solved board, not a blank reset. Replay/Restart is manual opt-in only.
+
 ## 1.47 (versionCode 48) — 2026-12-11
 
 Campaign swipe fixed and widened: the touch listener now
