@@ -1011,6 +1011,15 @@ public class TestHarness {
             }
             undo.clear();
             if (!undo.isEmpty()) { System.out.println("FAIL undo clear"); failures++; }
+            // failed-hit barrier: prior moves unreachable, later
+            // moves undoable only back to the barrier
+            undo.push(board, 3); undo.push(board, 3);
+            undo.barrier();
+            if (!undo.isEmpty()) { System.out.println("FAIL undo barrier"); failures++; }
+            undo.push(board, 2);
+            if (undo.pop().hearts != 2 || !undo.isEmpty()) {
+                System.out.println("FAIL undo after barrier"); failures++;
+            }
             System.out.println("undo tests done");
         }
         {

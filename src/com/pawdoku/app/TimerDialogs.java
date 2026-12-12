@@ -50,6 +50,7 @@ void onTimerExpiry(int event) {
         host.restart();
     } else if (event == GameTimer.EVENT_STRIKE_EXPIRY) {
         host.hearts--;
+        host.undoStack.barrier(); // timeout strike is never undoable
         host.attempt.heartsLost++; host.attempt.strikes++;
         if (host.hearts <= 0) { host.boardDone = true; host.lose(); }
         else {

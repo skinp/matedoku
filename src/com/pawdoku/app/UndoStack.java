@@ -43,6 +43,14 @@ public final class UndoStack {
 
     public void clear() { entries.clear(); }
 
+    /**
+     * Failed-hit barrier: a wrong Mate (or timeout strike) can
+     * never be undone, and neither can any move before it.
+     * Subsequent moves push fresh snapshots and remain undoable
+     * back to — but not past — this point.
+     */
+    public void barrier() { entries.clear(); }
+
     /** Entries oldest-first, for GameState serialization. */
     public List<Entry> entriesOldestFirst() {
         List<Entry> out = new ArrayList<>();

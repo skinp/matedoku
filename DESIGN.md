@@ -302,15 +302,11 @@ Zen is a modifier toggled in Settings (default **off**). In Zen:
 - Restarting after strikes does **not** break the daily streak: it
   counts solving on the day regardless of attempts. Streaks are
   Per-mode independent streaks (v1.46).
-- **Undo does not refund a spent heart.** Undo snapshots carry hearts,
-  but every snapshot's hearts are capped at the current total when a
-  heart is spent, so undoing an earlier move can restore the board
-  but never the heart. (The wrong-guess red X itself is also not
-  undoable in effect: the snapshot taken before the wrong placement
-  is capped, and the red X mark is part of the post-strike state the
-  player must restart to clear — implementations must preserve both
-  properties: hearts never increase via undo, red X persists for the
-  attempt.)
+- **Undo cannot undo a failed hit.** A wrong Mate placement (or
+  timeout strike) is an undo barrier: it clears the undo stack, so
+  neither the red X / lost heart nor any earlier move can be undone.
+  Moves made after the strike remain undoable back to the barrier.
+  Hearts never increase via undo; red X persists for the attempt.
 - **Zen:** no hearts are ever lost and there is no strike restart.
 
 ---
@@ -628,7 +624,7 @@ the last Mates.
 - Undo steps back **one move**: a tap, a whole drag stroke (§7), a
   draft toggle/clear, a double-tap draft exit, or a restart. Stack
   cap **200** snapshots (oldest evicted); each snapshot is the full
-  cell grid plus hearts (capped per §5). Undo is unavailable on a
+  cell grid plus hearts (barrier per §5). Undo is unavailable on a
   done/locked board and during the Finish-it cascade; the button
   dims when the stack is empty.
 - Undo never refunds hint credits or hearts, and does not rewind

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.51 (versionCode 52) — 2026-12-12
+
+- Undo barrier on failed hit: a wrong Mate placement (or timeout
+  strike) clears the undo stack, so the red X and lost heart can
+  never be undone, nor can any earlier move. Later moves remain
+  undoable back to the barrier.
+
 ## 1.50 (versionCode 51) — 2026-12-11
 
 - Campaign simplified: swipe/chevrons and per-level snapshots removed; one active board. Level jump is intentional via game-menu unlocked-level grid, with warning when an unfinished started board would lose progress. Completed levels show solved board; Replay manual.

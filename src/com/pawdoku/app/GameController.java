@@ -709,6 +709,7 @@ void applyMateToggle(int r, int c) {
             if (host.catsPlaced == host.puzzle.n) { win(); }
         } else {
             host.state[r][c] = Eliminations.WRONG_X;
+            host.undoStack.barrier(); // failed hit is never undoable
             host.attempt.mistakes++; host.attempt.strikes++; host.attempt.actions++;
             host.clearHintVisuals(); // host.board changed under the ladder
             if (!host.zen) {
