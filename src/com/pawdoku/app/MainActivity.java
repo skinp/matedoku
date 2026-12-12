@@ -95,7 +95,8 @@ public class MainActivity extends Activity implements BoardView.Host {
     int finishToken; // invalidates a superseded cascade
     // v1.16 hint ladder state (persisted in GameState). hintR/C
     // remain the step-3 reveal glow only.
-    TextView hintBanner;
+    LinearLayout hintBanner;
+    TextView hintBannerText;
     int hintStep, hintTechnique;
     int hintTargetR = -1, hintTargetC = -1;
     String hintKey;
@@ -328,9 +329,6 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     /** Show the current ladder step's explanation banner. */
-    final Handler hintFadeHandler = new Handler(Looper.getMainLooper());
-    final Runnable hintFadeTask = () -> dismissHintOverlay();
-
     void showHintBanner() {
         if (hintBanner == null || hintStep <= 0) return;
         String text = hintTexts != null
@@ -340,14 +338,12 @@ public class MainActivity extends Activity implements BoardView.Host {
                         hintStep);
         if (!zen && hintStep < 3)
             text += "  Tap Hint again to escalate (free).";
-        text += "  \u2715 tap to dismiss";
-        hintBanner.setText(text);
+        hintBannerText.setText(text);
         hintBanner.setContentDescription(text);
         hintBanner.setVisibility(View.VISIBLE);
         updateFinishMargins();
-        // Transient overlay (v1.23): auto-fade, never permanent.
-        hintFadeHandler.removeCallbacks(hintFadeTask);
-        hintFadeHandler.postDelayed(hintFadeTask, OverlayPolicy.HINT_FADE_MS);
+        // No timeout (v1.29): stays until X / board tap / explicit
+        // dismissal, however long the deduction takes to read.
     }
 
     boolean hintOverlayVisible() {
@@ -379,7 +375,6 @@ public class MainActivity extends Activity implements BoardView.Host {
     }
 
     void hideHintBanner() {
-        hintFadeHandler.removeCallbacks(hintFadeTask);
         if (hintBanner != null
                 && hintBanner.getVisibility() == View.VISIBLE) {
             hintBanner.setVisibility(View.GONE);
@@ -392,7 +387,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     void clearHintVisuals() {
         hintHighlight = null;
         hintStep2 = null;
-        hintR = hintC = -1; // step-3 glow is transient too (v1.23)
+        hintR = hintC = -1; // step-3 glow
         hideHintBanner();
     }
 

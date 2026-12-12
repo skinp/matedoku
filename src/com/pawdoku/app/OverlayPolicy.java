@@ -1,10 +1,11 @@
 package com.pawdoku.app;
 
 /**
- * Transient overlay rules (v1.23, owner feedback): hint highlight
- * is never permanent. It auto-fades, dismisses on the next board
- * interaction without consuming that action, and one tap on the
- * hint banner clears hint + draft overlays together. Entering
+ * Overlay rules (v1.23; timeout removed v1.29): the hint has
+ * NO auto-fade/countdown — it stays until the banner's explicit
+ * X close button, the next board interaction (which still counts
+ * as the player's move), or another explicit dismissal. The X
+ * clears hint + draft overlays together. Entering
  * Draft clears the hint highlight; asking for a hint while
  * drafting clears ghosts and exits Draft first, so the two
  * overlays never stack confusingly. Draft itself has no pop-up:
@@ -13,8 +14,8 @@ package com.pawdoku.app;
 public final class OverlayPolicy {
     private OverlayPolicy() { }
 
-    /** Hint auto-dismiss delay; see GameConfig.HINT_FADE_MS. */
-    public static final long HINT_FADE_MS = GameConfig.HINT_FADE_MS;
+    /** Hints never time out (v1.29). */
+    public static final boolean HINT_AUTO_DISMISS = false;
 
     /** Board tap/drag/draft-toggle dismisses a visible hint. */
     public static boolean dismissHintOnBoardInteraction(boolean hintVisible) {

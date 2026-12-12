@@ -298,7 +298,7 @@ class BoardView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        // Transient hint overlay: next board interaction dismisses
+        // Hint overlay (no timeout): next board interaction dismisses
         // it, and the interaction itself proceeds normally.
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN
                 || (host.draftMode() && host.draftEnabled()

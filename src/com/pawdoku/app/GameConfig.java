@@ -15,7 +15,7 @@ package com.pawdoku.app;
  *    changing those is a migration, not a tune.
  *
  * Existing public constants elsewhere (Puzzle.parSeconds,
- * HintPolicy.BUDGET, OverlayPolicy.HINT_FADE_MS, ...) delegate
+ * HintPolicy.BUDGET, ...) delegate
  * to this file so call sites and tests keep their names.
  */
 public final class GameConfig {
@@ -82,12 +82,8 @@ public final class GameConfig {
     public static final int HEARTS_PER_ATTEMPT = 3;
     /** Hint ladders per attempt (Zen unlimited). */
     public static final int HINT_BUDGET = 3;
-    /**
-     * Hint highlight/banner auto-dismiss delay. Board-tap
-     * dismissal is the primary exit; this is only a backstop
-     * (15 s: 6 s was too short to study a deduction).
-     */
-    public static final long HINT_FADE_MS = 15000;
+    // Hint overlay has NO timeout (v1.29): it stays until the
+    // banner X, a board tap, or another explicit dismissal.
     /** Concurrent draft ghosts by board size, index n-5. */
     public static final int[] DRAFT_CAPS = {1, 2, 2, 3, 3, 3};
 

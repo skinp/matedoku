@@ -144,15 +144,31 @@ void buildUi() {
     // Hint ladder banner: explanation card above the action
     // bar (above the Finish pill when both show), so the
     // step text persists while the highlight is studied.
-    host.hintBanner = new TextView(host);
-    host.hintBanner.setTextSize(14);
-    host.hintBanner.setTextColor(INK);
-    host.hintBanner.setPadding(host.dp(14), host.dp(10), host.dp(14), host.dp(10));
+    host.hintBanner = new LinearLayout(host);
+    host.hintBanner.setOrientation(LinearLayout.HORIZONTAL);
+    host.hintBanner.setGravity(Gravity.CENTER_VERTICAL);
+    host.hintBanner.setPadding(host.dp(14), host.dp(6), host.dp(6), host.dp(6));
     host.hintBanner.setBackground(host.sheets.rounded(MANTLE, 14, SURFACE1));
     host.hintBanner.setElevation(host.dp(6));
-    host.hintBanner.setMaxLines(4);
     host.hintBanner.setVisibility(View.GONE);
-    host.hintBanner.setOnClickListener(v -> host.clearAllOverlays());
+    host.hintBannerText = new TextView(host);
+    host.hintBannerText.setTextSize(14);
+    host.hintBannerText.setTextColor(INK);
+    host.hintBannerText.setMaxLines(4);
+    host.hintBanner.addView(host.hintBannerText,
+            new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+    TextView hintClose = new TextView(host);
+    hintClose.setText("\u2715");
+    hintClose.setTextSize(18);
+    hintClose.setTextColor(SUBTEXT);
+    hintClose.setGravity(Gravity.CENTER);
+    hintClose.setContentDescription("Dismiss hint");
+    hintClose.setClickable(true);
+    hintClose.setFocusable(true);
+    hintClose.setOnClickListener(v -> host.clearAllOverlays());
+    host.hintBanner.addView(hintClose,
+            new LinearLayout.LayoutParams(host.dp(44), host.dp(44)));
     FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT);

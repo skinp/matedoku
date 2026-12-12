@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.29 (versionCode 30) — 2026-12-11
+
+Hint overlay timeout removed entirely: no auto-fade, no
+countdown. The hint stays until the banner's explicit ✕
+close button, a board tap (still counts as your move), or
+another explicit dismissal. Hints were expiring unread.
+
 ## 1.28 (versionCode 29) — 2026-12-11
 
 App version (versionName + versionCode, read from the

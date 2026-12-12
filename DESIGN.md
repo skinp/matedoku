@@ -372,17 +372,16 @@ Hints are a **ladder**, not a one-tap reveal, on their own budget,
   visuals (the paid identity is retained where the deduction is
   still current); undo clears visuals but never refunds the credit.
 - **Hints never cost hearts** and can never fail or restart the board.
-- **Hint highlight is a transient overlay, never permanent**
-  (v1.23; fade lengthened v1.26): it auto-fades after ~15 s
-  (6 s proved too short to study a deduction; board-tap dismissal
-  is the primary exit, the timer is only a backstop), dismisses on the next board
-  interaction (tap/drag/draft toggle) without consuming that
-  action, and the banner carries a "✕ tap to dismiss" affordance —
-  one tap on the banner clears hint **and** draft overlays
-  together. Entering Draft clears the hint highlight; asking for a
-  hint while drafting clears ghosts and exits Draft first, so the
-  overlays never stack. Dismissal keeps the paid ladder identity,
-  so re-tapping Hint escalates free.
+- **Hint overlay has no timeout** (v1.29; auto-fade removed
+  after hints expired unread): it stays until the banner's
+  explicit ✕ close button, the next board interaction
+  (tap/drag/draft toggle — the tap still counts as the player's
+  move), or another explicit dismissal. The ✕ clears hint
+  **and** draft overlays together. Entering Draft clears the
+  hint highlight; asking for a hint while drafting clears
+  ghosts and exits Draft first, so the overlays never stack.
+  Dismissal keeps the paid ladder identity, so re-tapping Hint
+  escalates free.
 - Hint usage (ladders used) is recorded in stats; a solve using
   **any** hint step is not a clean solve (§11.2).
 - Hint is unavailable while generating, on a done/locked board, or
@@ -1691,13 +1690,13 @@ every src file that does not import `android.*`).
 All designer tunables live in one compile-time file,
 `GameConfig.java`, grouped by area: board sizes, grade
 thresholds, par table + timer defaults, daily ramp budgets/
-ranges, generation caps, hearts/hint budget/hint fade/draft
+ranges, generation caps, hearts/hint budget/draft
 caps, settings defaults, storage caps, UI sizing. Changing a
 value requires a rebuild (same as res/values XML; chosen over
 XML because the values are consumed by pure-Java logic classes
 the JVM harness tests without Android resources). Existing
 public constants (`Puzzle.parSeconds`, `HintPolicy.BUDGET`,
-`OverlayPolicy.HINT_FADE_MS`, `DraftLimit.limitForSize`, ...)
+`DraftLimit.limitForSize`, ...)
 delegate to `GameConfig`, so call sites keep their names.
 Not in GameConfig: enum-like codes (owning class), colours
 (`Theme.java` is the single palette), persisted-format keys/

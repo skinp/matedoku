@@ -2281,7 +2281,7 @@ public class TestHarness {
 
         // Overlay policy (v1.23 transient hint/draft)
         {
-            if (OverlayPolicy.HINT_FADE_MS != 15000) { System.out.println("FAIL overlay fade"); failures++; }
+            if (OverlayPolicy.HINT_AUTO_DISMISS) { System.out.println("FAIL hint must not time out"); failures++; }
             if (!OverlayPolicy.dismissHintOnBoardInteraction(true)
                     || OverlayPolicy.dismissHintOnBoardInteraction(false)) { System.out.println("FAIL overlay dismiss"); failures++; }
             if (!OverlayPolicy.clearHintOnEnterDraft(true)
@@ -2352,8 +2352,7 @@ public class TestHarness {
                     || GameConfig.DRAFT_CAPS.length != 6
                     || GameConfig.HEARTS_PER_ATTEMPT != 3
                     || HintPolicy.BUDGET != GameConfig.HINT_BUDGET
-                    || OverlayPolicy.HINT_FADE_MS != GameConfig.HINT_FADE_MS
-                    || UndoStack.CAP != GameConfig.UNDO_CAP
+                                        || UndoStack.CAP != GameConfig.UNDO_CAP
                     || Stats.LOG_CAP != GameConfig.STATS_LOG_CAP
                     || Puzzle.sizeForLevel(1) != 5
                     || Puzzle.sizeForLevel(20) != 5
