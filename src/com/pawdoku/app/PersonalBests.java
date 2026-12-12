@@ -9,7 +9,7 @@ import java.util.List;
  * the JVM harness tests the record rules directly.
  *
  * Semantics (Captain's decision, documented in Help):
- *  - Daily and Endless solves share a grid within their mode.
+ *  - Daily and Campaign solves share a grid within their mode.
  *  - Normal mode counts everything, including "Finish it"
  *    (autofinished) solves. An autofinished record is badged
  *    "autofinished" (neutrally; it can also be clean, v1.21);
@@ -174,7 +174,7 @@ public final class PersonalBests {
 
     /**
      * Eligible to set a record at all (before comparing times).
-     * Autofinished solves are eligible in both modes.
+     * Autofinished solves are eligible in both grids.
      */
     public static boolean eligible(int result, int size, int grade,
                                    long timeMs) {

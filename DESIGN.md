@@ -111,8 +111,8 @@ stored grid whenever needed, so they can never drift out of sync.
 | Grade | weekday ramp, Master weekends only (§4.2) | whatever generates, or generate-and-test toward a preference (§4.3) |
 | Restart | **no manual restart, ever** | manual Restart available |
 | Once solved | **locks for the rest of the local day** | Next puzzle deals the next board |
-| Streak | daily streak (flame) | solve streak (flame) |
-| Records | shares the size×grade grids with Endless (§11.3) | same |
+| Streak | daily streak (flame) | none (flame still shows daily streak) |
+| Records | shares the size×grade grids with Campaign (§11.3) | none (stat-free) |
 
 **Zen** is a modifier, not a board type (§4.4). It can be toggled in
 Settings at any time and applies to whichever mode is on screen.
@@ -296,9 +296,9 @@ Zen is a modifier toggled in Settings (default **off**). In Zen:
   Endless (unavailable in Daily) and to hard-limit timer restarts
   (§6.1). Restart pushes an undo snapshot of the pre-restart board,
   increments the board's restart count, and clears drafts.
-- Restarting after strikes does **not** break either streak: the
-  daily streak counts solving on the day regardless of attempts, and
-  a restart leaves the endless solve streak unchanged (§11.4).
+- Restarting after strikes does **not** break the daily streak: it
+  counts solving on the day regardless of attempts. Streaks are
+  Daily-only; Endless tracks no stats or streak (§11.4).
 - **Undo does not refund a spent heart.** Undo snapshots carry hearts,
   but every snapshot's hearts are capped at the current total when a
   heart is spent, so undoing an earlier move can restore the board
@@ -836,7 +836,7 @@ rather than squeeze (§10.6).
 - **Flame:** Lucide flame outline + number, ink like other icons, at
   the far right of the info bar. No "Streak" word (it reads like
   "strikes" next to hearts); screen readers announce "Daily streak N"
-  / "Solve streak N".
+  in every mode (streak is Daily-only).
 - **Logo:** coloured irregular region blocks in a **3×3 block motif**
   with a tiny Mate on the centre block, "Matedoku" under/beside it —
   not an avatar-only logo. Exact block map (region-colour indices):
@@ -848,7 +848,7 @@ rather than squeeze (§10.6).
 
 Top to bottom, portrait:
 
-1. **Top icon bar:** game pill (mode selector showing Daily/Endless,
+1. **Top icon bar:** game pill (mode selector showing Daily/Campaign/+,
    opens game menu), **?** (help), **trophy** (stats), **gear**
    (settings). Icon buttons are finger-sized (≥48pt-equivalent).
 2. **Modest gap** under the top bar — present but minimal
@@ -937,8 +937,8 @@ phones), accounting for font scaling. Chip text model: longest label
 × 0.60em × text size + 12pt padding.
 
 - **Game menu:** brand header (Daily: date `MM-DD · streak N`;
-  Endless: `Endless · solved N` — no level numbers). MODE section:
-  Daily/Endless chips (switching pauses/restores each slot, §14).
+  Endless: `Endless · random, no stats` — no level numbers). MODE section:
+  Daily left, Campaign centre, Endless as + right (switching pauses/restores each of the three slots, §14).
   BOARD section: Daily solved → locked status card ("Daily solved —
   locked", streak) and **no** Restart/size/difficulty (hidden);
   Endless → icon action cards Restart this board / Pause-or-Resume;
@@ -1050,11 +1050,11 @@ Daily↔Endless mode switch (the attempt is paused and restored,
   solved time, and **time-vs-par** (mean of time/par over solved
   attempts with par > 0; 1.00× = exactly par). Derived: solve rate =
   solved/attempts, clean rate = clean/solved, average solve time.
-- **Endless solve streak** (in aggregates): solving increments by 1;
-  **abandoning resets it to 0**; restarting leaves it unchanged.
-  Best streak tracked alongside. (Daily solves also pass through
-  aggregates; the flame in Daily mode shows the daily streak,
-  §11.4, and in Endless this solve streak.)
+- **Streak is Daily-only** (v1.42): consecutive days solving the
+  Daily, shown by the flame in every mode. The legacy endless solve
+  streak was removed from aggregates/stats; its two encode fields
+  remain 0 placeholders so old saves decode. Endless is stat-free:
+  no records, streaks, or history.
 - **Milestones:** first clean solve, first Master clear, first clean
   Master (timestamps; 0 = not yet). Legacy pre-stats solves are kept
   as a legacy solved total (grade/time unknown) so progression isn't
@@ -1074,7 +1074,7 @@ Fastest eligible solve per **size (5–9) × grade (1–5) × mode
 (Normal / Zen)** — two separate 5×5 grids, never mixed (owner
 decision, 2026-12-11; Android v1.17).
 
-- **Daily and Endless solves share a grid** within their mode.
+- **Daily and Campaign solves share a grid** within their mode.
 - **Normal counts everything**, including Finish-it (autofinished)
   solves. An autofinished record is badged "autofinished" (grid
   short badge "autofin."), or "clean · autofinished" ("clean·auto")
@@ -1126,14 +1126,11 @@ decision, 2026-12-11; Android v1.17).
   unsolved, the current streak displays **0** — never the stale count
   — and the stored value is normalised to 0. Best streak is
   unaffected.
-- **Abandoned recording:** explicitly discarding an Endless board —
-  New puzzle, size change, or difficulty change, including
-  discarding the saved Endless slot from the Daily screen — records
-  the attempt once as **abandoned** and resets the endless solve
-  streak, **only if the attempt had started** (§11.1: Mate placed,
-  heart lost, or hint spent). Discarding an unstarted board records
-  nothing and leaves the streak untouched, so changing grid size or
-  difficulty is always free until the first Mate. Restart records
+- **Abandoned recording:** Endless is stat-free — discarding an
+  Endless board records nothing (legacy endless history rows are
+  filtered from display). Discarding a started Campaign board
+  records **abandoned** once (§11.1: Mate placed, heart lost, or
+  hint spent); unstarted discards record nothing. Restart records
   **restarted** under the same started rule (heart-exhaustion
   restarts always qualify via hearts lost) and increments the
   board restart tally only for started attempts. A Daily attempt
@@ -1563,9 +1560,8 @@ Behaviour rules:
   undo count ≤ cap, ladder step 0–3 with valid target/masks, daily
   algorithm ∈ {legacy, ramp}. A corrupt personal-best outcome drops
   the badge, not the board.
-- An Endless slot matches only its exact (level, preference) board;
-  any Endless change discards it (recording abandoned only if
-  started, §11.4). A
+- An Endless slot matches only its exact (seed, preference) board;
+  any Endless change discards it (stat-free, §11.4). A
   Daily slot matches only today's date; a stale daily deals fresh.
   A solved Daily slot restores as the locked final board; pre-
   snapshot solves reconstruct the locked board (all solution Mates
@@ -1705,7 +1701,7 @@ every src file that does not import `android.*`).
 | Class | Responsibility |
 |---|---|
 | `MainActivity` | Activity lifecycle, shared state fields, wiring/delegates |
-| `GameController` | Load/deal Daily+Endless, restart, undo, hint driving, draft, Finish cascade, Mate/X/drag semantics, win/lose, attempt recording |
+| `GameController` | Load/deal Daily/Campaign/Endless, restart, undo, hint driving, draft, Finish cascade, Mate/X/drag semantics, win/lose, attempt recording |
 | `Chrome` | Main-screen layout construction + status rendering |
 | `Sheets` | Game menu / help / settings + shared sheet kit |
 | `StatsSheets` | Completion, stats dashboard, records, share, reset |
@@ -1766,7 +1762,7 @@ the mechanical refactor.
   left (or unlimited in Zen), draft mode + count/limit, undo,
   settings/help/stats.
 - Icon+number visuals announce meaningfully: flame = "Daily streak
-  N" / "Solve streak N"; hearts = "N of 3 hearts left" / "Zen mode,
+  N" in every mode; hearts = "N of 3 hearts left" / "Zen mode,
   no hearts"; bubbles = "N of M Mates placed"; timer = "m:ss left to
   par. Tap to pause or resume." / "m:ss over par…" / Zen variant;
   grade pill = "Difficulty {Grade}, {descriptor}"; size = "N by N

@@ -627,14 +627,14 @@ void showHelp() {
             + "Daily grades ramp through the week: gentler "
             + "Mon\u2013Tue, harder Wed\u2013Fri (Expert at most), "
             + "Master only on Sat\u2013Sun, Sunday hardest.");
-    infoRow(col, IconView.FLAME, "Streaks",
-            "Flame by the board: daily streak in Daily, solve "
-            + "streak in Endless.");
+    infoRow(col, IconView.FLAME, "Daily streak",
+            "Flame by the board: consecutive days solving the "
+            + "Daily. Endless tracks no stats or streak.");
 
     col.addView(sectionLabel("RECORDS"));
     infoRow(col, IconView.STATS, "Personal bests",
             "Your fastest solve for each board size \u00D7 "
-            + "grade, Daily and Endless together \u2014 the "
+            + "grade, Daily and Campaign together \u2014 the "
             + "full grids live in Stats \u2192 Records. "
             + "Normal and Zen keep separate records, never "
             + "mixed: a board Zen touched at any point counts "

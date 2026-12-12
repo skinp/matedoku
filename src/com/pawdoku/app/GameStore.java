@@ -4,7 +4,7 @@ import android.content.SharedPreferences;
 
 /**
  * Persistence adapter: every SharedPreferences read/write for
- * settings, timer state, dual-slot game snapshots, legacy drafts,
+ * settings, timer state, three-slot game snapshots (Daily/Campaign/Endless), legacy drafts,
  * stats aggregates and personal bests. Keys and encodings are
  * unchanged from pre-refactor builds, so upgrades keep progress.
  * Extracted from MainActivity (v1.22 refactor).
@@ -107,19 +107,6 @@ public void persistGameState() {
 }
 GameState savedSnapshot(String key) {
     return GameState.decode(host.prefs.getString(key, null));
-}
-void recordAbandonedSnapshot(GameState g) {
-    if (g.attempt.recorded || g.boardSolved) return;
-    if (!g.attempt.started()) return;
-    Stats.Record r = new Stats.Record(System.currentTimeMillis(),
-            "endless", g.level, g.n, g.grade, Stats.RESULT_ABANDONED,
-            g.elapsedMs, g.parMs, g.attempt.heartsLost, g.attempt.hints,
-            g.attempt.drafts, g.attempt.strikes, g.boardRestarts,
-            false, false, g.attempt.zenUsed);
-    host.stats.add(r);
-    String log = Stats.appendToLog(host.prefs.getString("statsLog", ""), r);
-    host.prefs.edit().putString("statsLog", log).apply();
-    persistStats();
 }
 void saveDrafts() {
     if (host.puzzle == null || host.state == null || host.dailyMode || host.campaignMode) return;

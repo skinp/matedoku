@@ -180,25 +180,18 @@ public class TestHarness {
             agg.legacySolved = 7;
             long t = 1_700_000_000_000L;
             // Master clean solve at half par, then Master solve w/ hint at par,
-            // a restarted attempt (streak unchanged), an Easy clean solve,
-            // an abandoned board (streak breaks), then two Hard solves.
+            // a restarted attempt, an Easy clean solve,
+            // an abandoned board, then two Hard solves.
             agg.add(new Stats.Record(t, "endless", 81, 9, 5, Stats.RESULT_SOLVED,
                     300_000, 600_000, 0, 0, 4, 0, 0, true));
             agg.add(new Stats.Record(t + 1, "endless", 82, 9, 5, Stats.RESULT_SOLVED,
                     600_000, 600_000, 1, 1, 2, 1, 0, false));
             agg.add(new Stats.Record(t + 2, "endless", 83, 9, 5, Stats.RESULT_RESTARTED,
                     120_000, 600_000, 3, 0, 0, 3, 0, false));
-            if (agg.currentStreak != 2 || agg.bestStreak != 2) {
-                System.out.println("FAIL streak after restart cur=" + agg.currentStreak); failures++;
-            }
             agg.add(new Stats.Record(t + 3, "endless", 3, 5, 1, Stats.RESULT_SOLVED,
                     45_000, 90_000, 0, 0, 0, 0, 0, true));
             agg.add(new Stats.Record(t + 4, "endless", 84, 9, 4, Stats.RESULT_ABANDONED,
                     60_000, 540_000, 0, 0, 1, 0, 0, false));
-            if (agg.currentStreak != 0 || agg.bestStreak != 3) {
-                System.out.println("FAIL streak after abandon cur=" + agg.currentStreak
-                        + " best=" + agg.bestStreak); failures++;
-            }
             agg.add(new Stats.Record(t + 5, "endless", 50, 7, 3, Stats.RESULT_SOLVED,
                     450_000, 300_000, 2, 0, 0, 2, 1, false));
             agg.add(new Stats.Record(t + 6, "endless", 51, 7, 3, Stats.RESULT_SOLVED,
@@ -232,11 +225,10 @@ public class TestHarness {
                     || agg.firstCleanSolve != t) {
                 System.out.println("FAIL milestones"); failures++;
             }
-            if (agg.currentStreak != 2) { System.out.println("FAIL final streak"); failures++; }
             // encode/decode round-trip preserves everything
             Stats.Aggregates back = Stats.Aggregates.decode(agg.encode());
             if (back.overall.attempts != 7 || back.byGrade[5].solved != 2
-                    || back.legacySolved != 7 || back.bestStreak != 3
+                    || back.legacySolved != 7
                     || back.firstCleanMaster != t
                     || Math.abs(back.byGrade[5].avgTimeVsPar() - 0.75) > 1e-9) {
                 System.out.println("FAIL aggregates round-trip"); failures++;
@@ -289,7 +281,7 @@ public class TestHarness {
                 agg.add(r);
                 log = Stats.appendToLog(log, r);
             }
-            if (agg.overall.attempts != 3 || agg.bestStreak != 2
+            if (agg.overall.attempts != 3
                     || Stats.parseLog(log).size() != 3) {
                 System.out.println("FAIL reset seed"); failures++;
             }
@@ -319,7 +311,6 @@ public class TestHarness {
 
             if (agg.overall.attempts != 0 || agg.overall.solved != 0
                     || agg.overall.clean != 0 || agg.totalSolved() != 0
-                    || agg.currentStreak != 0 || agg.bestStreak != 0
                     || agg.legacySolved != 0
                     || agg.firstCleanSolve != 0
                     || agg.firstMasterClear != 0
@@ -1064,7 +1055,7 @@ public class TestHarness {
         {
             // stats decode: corrupt input is empty, never half-populated
             Stats.Aggregates corrupt = Stats.Aggregates.decode("5;5;5");
-            if (corrupt.currentStreak != 0 || corrupt.legacySolved != 0
+            if (corrupt.legacySolved != 0
                     || corrupt.overall.attempts != 0) {
                 System.out.println("FAIL corrupt aggregates partial"); failures++;
             }
@@ -1072,11 +1063,11 @@ public class TestHarness {
             badBucket.append("9,9,9"); // short overall bucket
             for (int i = 0; i < 10; i++) badBucket.append(";0,0,0,0,0,0,0,0,0,0,0.0,0");
             Stats.Aggregates bb = Stats.Aggregates.decode(badBucket.toString());
-            if (bb.overall.attempts != 0 || bb.currentStreak != 1) {
+            if (bb.overall.attempts != 0) {
                 System.out.println("FAIL corrupt bucket partial"); failures++;
             }
             if (Stats.Aggregates.decode("not;numbers;at;all;really;here;x;x;x;x;x;x;x;x;x;x;x")
-                    .currentStreak != 0) {
+                    .overall.attempts != 0) {
                 System.out.println("FAIL garbage aggregates"); failures++;
             }
             // record round-trip via log, daily mode preserved
@@ -1498,15 +1489,10 @@ public class TestHarness {
                     Stats.RESULT_SOLVED, 1000, 1000, 0, 0, 0, 0, 0, true));
             agg.add(new Stats.Record(t + 1, "endless", 2, 5, 1,
                     Stats.RESULT_RESTARTED, 1000, 1000, 3, 0, 0, 3, 0, false));
-            if (agg.currentStreak != 1) {
-                System.out.println("FAIL endless streak restart"); failures++;
-            }
             agg.add(new Stats.Record(t + 2, "endless", 2, 5, 1,
                     Stats.RESULT_ABANDONED, 1000, 1000, 0, 0, 0, 0, 0, false));
-            if (agg.currentStreak != 0 || agg.bestStreak != 1) {
-                System.out.println("FAIL endless streak abandon"); failures++;
-            }
-            System.out.println("streak/restart semantics tests done");
+            if (!agg.encode().startsWith("0;0;")) { System.out.println("FAIL retired streak placeholders"); failures++; }
+            System.out.println("restart semantics tests done");
         }
 
 
@@ -1730,7 +1716,6 @@ public class TestHarness {
             fagg.add(frec);
             if (fagg.overall.solved != 1 || fagg.overall.clean != 1
                     || fagg.overall.autofinished != 1
-                    || fagg.currentStreak != 1
                     || fagg.firstCleanSolve != 1_700_000_000_000L) {
                 System.out.println("FAIL autofinished aggregates");
                 failures++;

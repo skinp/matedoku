@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.42 (versionCode 43) — 2026-12-11
+
+Streak is Daily-only: removed legacy Endless/solve streak
+from stats, completion and info bar (flame always shows
+daily streak); stats card now Campaign stars. Aggregate
+streak fields retired (0 placeholders, old saves decode);
+legacy endless abandoned-record path removed.
+
 ## 1.41 (versionCode 42) — 2026-12-11
 
 Settings export/import progress via system file picker

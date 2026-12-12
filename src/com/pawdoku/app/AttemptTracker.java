@@ -56,7 +56,7 @@ public final class AttemptTracker {
      * timer elapsed, and menu browsing do not start it, so
      * changing grid size/difficulty (or New puzzle / Restart)
      * before that point records nothing — no abandoned or
-     * restarted row, no streak reset.
+     * restarted row.
      */
     public boolean started() {
         return matePlaced || heartsLost > 0 || hints > 0;

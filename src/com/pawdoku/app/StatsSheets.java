@@ -172,8 +172,7 @@ void showCompletion() {
             "par " + fmtTime(par)));
 
     // headline cards: host.hearts / hints / streak / solved total
-    int streak = host.dailyMode ? host.effectiveDailyStreak()
-            : host.stats.currentStreak;
+    int streak = host.effectiveDailyStreak(); // streak is Daily-only
     statCardRow(col,
             statCard(IconView.HEART, 0xFFE78284,
                     host.zen ? "\u221E" : host.hearts + "/3", "HEARTS LEFT",
@@ -188,10 +187,8 @@ void showCompletion() {
     statCardRow(col,
             statCard(IconView.FLAME, 0xFFEF9F76,
                     String.valueOf(streak),
-                    host.dailyMode ? "DAILY STREAK" : "SOLVE STREAK",
-                    "best " + (host.dailyMode
-                            ? host.prefs.getInt("dailyBestStreak", 0)
-                            : host.stats.bestStreak)),
+                    "DAILY STREAK",
+                    "best " + host.prefs.getInt("dailyBestStreak", 0)),
             statCard(IconView.STATS, 0,
                     String.valueOf(host.stats.totalSolved()),
                     "SOLVED TOTAL",
@@ -404,7 +401,7 @@ void addRecordStrip(LinearLayout col, int grade,
 void addRecordsSection(LinearLayout col) {
     col.addView(host.sheets.sectionLabel("RECORDS \u2014 PERSONAL BESTS"));
     host.sheets.helperText(col, "Fastest solve per size \u00D7 grade \u00B7 "
-            + "Daily + Endless \u00B7 Normal and Zen separate.");
+            + "Daily + Campaign \u00B7 Normal and Zen separate.");
     addRecordsGrid(col, false);
     addRecordsGrid(col, true);
 }
@@ -700,10 +697,11 @@ void showStats() {
                     + (host.prefs.getInt("lastDailyDone", 0) == 0
                             ? "\u2014" : String.valueOf(
                                     host.prefs.getInt("lastDailyDone", 0)))),
-            statCard(IconView.FLAME, 0,
-                    String.valueOf(host.stats.currentStreak),
-                    "ENDLESS STREAK",
-                    "best " + host.stats.bestStreak));
+            statCard(IconView.GAME, 0,
+                    Campaign.totalStars(host.campaignStars) + " / "
+                            + (3 * Campaign.TOTAL_LEVELS),
+                    "CAMPAIGN STARS",
+                    "unlocked to level " + host.campaignUnlocked));
     statCardRow(col,
             statCard(IconView.TARGET, TEAL,
                     o.attempts == 0 ? "\u2014"
@@ -860,8 +858,10 @@ void showStats() {
     java.text.SimpleDateFormat df = new java.text.SimpleDateFormat(
             "yyyy-MM-dd HH:mm", java.util.Locale.US);
     for (int i = log.size() - 1, shown = 0;
-            i >= 0 && shown < 30; i--, shown++) {
+            i >= 0 && shown < 30; i--) {
         Stats.Record r = log.get(i);
+        if ("endless".equals(r.mode)) continue; // legacy, stat-free now
+        shown++;
         int icon = r.result == Stats.RESULT_SOLVED ? IconView.CHECK
                 : r.result == Stats.RESULT_RESTARTED
                         ? IconView.RESTART : IconView.FLAG;
@@ -871,7 +871,8 @@ void showStats() {
         String title = Stats.resultLabel(r)
                 + (r.clean ? " \u2728" : "")
                 + " \u00B7 " + ("daily".equals(r.mode)
-                        ? "Daily " + r.level : "Endless")
+                        ? "Daily " + r.level
+                        : "Campaign Lv " + r.level)
                 + " \u00B7 " + Puzzle.gradeName(r.grade)
                 + " " + r.size + "\u00D7" + r.size
                 + (r.zen ? " \u00B7 Zen" : "");

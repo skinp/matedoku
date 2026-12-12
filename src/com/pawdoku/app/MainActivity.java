@@ -60,7 +60,7 @@ import java.util.concurrent.Executors;
  * Personal bests (v1.17, see PersonalBests): fastest eligible
  * solve per size x grade x mode — Normal (Finish it counts,
  * badged autofinished, can be clean) and Zen in separate grids;
- * Daily + Endless together within a mode.
+ * Daily + Campaign together within a mode.
  * Daily grade ramp (v1.18, see Puzzle/DAILY-SPEC.md): Master
  * weekends only, weekday target ranges Mon..Fri, from
  * 2026-12-14; earlier/in-progress dailies keep legacy boards.
@@ -373,7 +373,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
     /**
      * Board-first, fully responsive layout (hybrid B+C).
-     * Top icon bar (game pill shows Daily/Endless), modest gap,
+     * Top icon bar (game pill shows Daily/Campaign/+), modest gap,
      * B-style info bar (timer, grade pill, size, flame+streak right),
      * breathing room, then C-style strip attached above the grid
      * (hit bubbles left, hearts right, aligned to board edges),
@@ -589,7 +589,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * cards, then a NEW PUZZLE section where size + difficulty
      * chips only stage a selection (v1.20) — nothing deals until
      * the explicit Create button applies both at once.
-     * No player-facing level numbers anywhere (internal
+     * No player-facing level numbers outside Campaign (internal
      * progression still drives size/difficulty bands + stats).
      */
 
@@ -700,11 +700,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     /** Locked daily with no snapshot (e.g. solved before v1.11). */
 
 
-    /** Record a discarded saved Endless board as abandoned (once;
-     *  v1.19: only if the attempt had started — a Mate placed,
-     *  a heart lost, or a hint spent. X marks/timer don't count,
-     *  so size/difficulty changes on an unstarted board record
-     *  nothing). */
+    /** Endless is stat-free: discarding a board records nothing. */
 
 
 
@@ -750,7 +746,7 @@ public class MainActivity extends Activity implements BoardView.Host {
      * and a solved daily never restarts. Attempt recorded as
      * restarted only if it had started (v1.19; heart-exhaustion
      * restarts always qualify via hearts lost), hearts refilled,
-     * counters and clock reset, solve streak unchanged.
+     * counters and clock reset.
      */
 
 
@@ -912,7 +908,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
 
     /**
-     * Designed completion sheet (daily + endless parity): brand,
+     * Designed completion sheet (all modes): brand,
      * headline, grade pill, time-vs-par bar, hearts/hints/clean,
      * flame streak, stats rows, Share + Done/Next actions.
      * Also reopenable for a locked daily via the game menu.
@@ -937,7 +933,7 @@ public class MainActivity extends Activity implements BoardView.Host {
 
     /**
      * Settings → Reset stats. Local-only (Android is fully offline).
-     * Design choice: endless level progress, the current board, and all
+     * Design choice: campaign progress, the current boards, and all
      * settings/preferences are kept; only stats are wiped. The legacy
      * "completed" solved total is wiped too, since it feeds stats.
      */

@@ -7,7 +7,7 @@ import android.view.View;
 import android.widget.Toast;
 
 /**
- * Game controller: board loading/dealing (Daily + Endless),
+ * Game controller: board loading/dealing (Daily/Campaign/Endless),
  * restart, undo, hint ladder driving, draft ghosts, Finish-it
  * cascade, Mate/X/drag input semantics, win/lose and attempt
  * recording. State fields live on the host activity (shared with
@@ -151,7 +151,6 @@ void loadLevel(final int lvl, boolean abandonCurrent,
                int newDiffPref) {
     if (host.finishing) return; // cascade first (under ~2s)
     final int generation = ++host.loadGeneration;
-    final boolean wasDaily = host.dailyMode;
     host.persistGameState(); // outgoing host.board, under its own mode key
     // Only same-mode host.board replacement abandons the host.attempt;
     // Daily <-> Endless switches pause it (snapshot restores it).
@@ -173,7 +172,6 @@ void loadLevel(final int lvl, boolean abandonCurrent,
     final GameState snapshot = host.store.savedSnapshot("savedEndless");
     final boolean resume = !abandonCurrent && snapshot != null && !snapshot.dailyMode;
     if (snapshot != null && !resume) {
-        if (wasDaily) host.store.recordAbandonedSnapshot(snapshot);
         host.prefs.edit().remove("savedEndless").apply();
     }
     final int size = resume ? snapshot.n : Puzzle.sizeForLevel(lvl);

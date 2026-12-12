@@ -16,8 +16,8 @@ import java.util.List;
  *    (mistakes only differ from hearts lost in Zen mode).
  *    Autofinish (v1.15 "Finish it") does not affect clean
  *    (v1.21 owner decision): it only places forced Mates.
- *  - solve streak: consecutive solved attempts; an abandoned board
- *    breaks it, a restarted attempt (same board retried) leaves it be.
+ *  - streaks are Daily-only (dailyStreak prefs, not aggregates);
+ *    Endless is stat-free and tracks no streak.
  *  - solve rate: solved / all recorded attempts in the bucket.
  *  - time-vs-par: mean of timeMs/parMs over solved attempts.
  */
@@ -28,7 +28,7 @@ public class Stats {
     /**
      * SharedPreferences keys wiped by Reset stats. Deliberately excludes
      * settings/preferences (zen, diffPref, timerMode, draftEnabled),
-     * endless level progress (level), the current board, drafts, and
+     * campaign progress, the current boards, drafts, and
      * per-board timer state. "completed" is included because it is the
      * legacy solved total that feeds stats; level itself is kept.
      */
@@ -61,7 +61,7 @@ public class Stats {
 
     public static class Record {
         public long timestamp;
-        public String mode;       // "endless" (daily reserved)
+        public String mode;       // "daily" / "campaign" (legacy "endless" rows filtered)
         public int level;
         public int size;          // board n
         public int grade;         // 1 Easy .. 5 Master
@@ -250,7 +250,6 @@ public class Stats {
         public final Bucket overall = new Bucket();
         public final Bucket[] byGrade = new Bucket[7]; // index 1..6
         public final Bucket[] bySize = new Bucket[6];  // index size-5
-        public int currentStreak, bestStreak;
         public int legacySolved;          // pre-v1.4 solves (grade unknown)
         public long firstMasterClear;     // timestamp, 0 = not yet
         public long firstCleanMaster;
@@ -261,12 +260,12 @@ public class Stats {
             for (int i = 0; i < bySize.length; i++) bySize[i] = new Bucket();
         }
 
-        /** Clear every aggregate, streak, milestone, and legacy total. */
+        /** Clear every aggregate, milestone, and legacy total. */
         public void reset() {
             overall.reset();
             for (Bucket b : byGrade) b.reset();
             for (Bucket b : bySize) b.reset();
-            currentStreak = bestStreak = legacySolved = 0;
+            legacySolved = 0;
             firstMasterClear = firstCleanMaster = firstCleanSolve = 0;
         }
 
@@ -275,18 +274,13 @@ public class Stats {
             if (r.grade >= 1 && r.grade <= 6) byGrade[r.grade].add(r);
             if (r.size >= 5 && r.size <= 10) bySize[r.size - 5].add(r);
             if (r.result == RESULT_SOLVED) {
-                currentStreak++;
-                if (currentStreak > bestStreak) bestStreak = currentStreak;
                 if (r.clean && firstCleanSolve == 0) firstCleanSolve = r.timestamp;
                 if (r.grade == 5) {
                     if (firstMasterClear == 0) firstMasterClear = r.timestamp;
                     if (r.clean && firstCleanMaster == 0)
                         firstCleanMaster = r.timestamp;
                 }
-            } else if (r.result == RESULT_ABANDONED) {
-                currentStreak = 0;
             }
-            // RESULT_RESTARTED: streak unchanged (same board retried).
         }
 
         public int totalSolved() { return overall.solved + legacySolved; }
@@ -318,14 +312,16 @@ public class Stats {
                         + Math.round(byGrade[most].solveRate() * 100)
                         + "% solve rate). A spell at "
                         + Puzzle.gradeName(most - 1) + " or Zen mode "
-                        + "might rebuild the streak.";
+                        + "might rebuild confidence.";
             }
             return null;
         }
 
         public String encode() {
             StringBuilder sb = new StringBuilder();
-            sb.append(currentStreak).append(';').append(bestStreak).append(';')
+            // Fields 0-1 were the retired endless solve streak;
+            // kept as 0 placeholders so old saves still decode.
+            sb.append(0).append(';').append(0).append(';')
               .append(legacySolved).append(';').append(firstMasterClear)
               .append(';').append(firstCleanMaster).append(';')
               .append(firstCleanSolve).append(';').append(overall.encode());
@@ -343,8 +339,7 @@ public class Stats {
                 // v1.24: 6 grades + 6 sizes (19 fields); legacy
                 // 5+5 (17 fields) still decodes, new buckets empty.
                 if (f.length < 17) return a;
-                a.currentStreak = Integer.parseInt(f[0]);
-                a.bestStreak = Integer.parseInt(f[1]);
+                // f[0]/f[1]: retired endless streak, ignored.
                 a.legacySolved = Integer.parseInt(f[2]);
                 a.firstMasterClear = Long.parseLong(f[3]);
                 a.firstCleanMaster = Long.parseLong(f[4]);
