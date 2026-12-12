@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.33 (versionCode 34) — 2026-12-11
+
+Launch opens Daily by default; when today's Daily is
+already solved, launch opens Campaign at the saved level
+instead. Last-used mode no longer decides the launch
+screen; all three saved board slots still restore exactly.
+
 ## 1.32 (versionCode 33) — 2026-12-11
 
 Campaign expanded 120 → 200 levels: six size chapters

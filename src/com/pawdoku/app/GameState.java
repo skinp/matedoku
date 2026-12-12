@@ -86,6 +86,17 @@ public final class GameState {
     }
 
     /**
+     * Launch routing (v1.33): every cold launch opens Daily,
+     * unless today's Daily is already solved, in which case it
+     * opens Campaign at the saved campaign level. The last-used
+     * mode no longer decides the launch screen; each mode's
+     * saved board slot is still restored exactly on switch.
+     */
+    public static String launchMode(int lastDailyDone, int todayInt) {
+        return dailyLocked(lastDailyDone, todayInt) ? "campaign" : "daily";
+    }
+
+    /**
      * Daily flame streak: consecutive days solved. Alive while
      * yesterday or today is solved (today unsolved still shows the
      * count); a full missed day resets it to 0.

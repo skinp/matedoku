@@ -1343,6 +1343,12 @@ public class TestHarness {
                     || GameState.dailyLocked(0, 20261211)) {
                 System.out.println("FAIL daily lock rule"); failures++;
             }
+            // Launch routing v1.33: Daily unless solved today.
+            if (!"daily".equals(GameState.launchMode(0, 20261211))
+                    || !"daily".equals(GameState.launchMode(20261210, 20261211))
+                    || !"campaign".equals(GameState.launchMode(20261211, 20261211))) {
+                System.out.println("FAIL launch mode routing"); failures++;
+            }
             GameState yesterday = new GameState();
             yesterday.dailyMode = true;
             yesterday.dailyDateInt = 20261210;

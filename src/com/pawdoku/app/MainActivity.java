@@ -302,13 +302,13 @@ public class MainActivity extends Activity implements BoardView.Host {
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         buildUi();
-        // Restore the last screen: Daily vs Endless, with the full
-        // saved game state for that mode (see GameState). Existing
-        // saves without a snapshot default to Endless, as before.
-        String lastMode=prefs.getString("lastMode", prefs.getBoolean("lastModeDaily",false)?"daily":"endless");
-        if ("daily".equals(lastMode)) loadDaily(false);
-        else if ("campaign".equals(lastMode)) loadCampaign(campaignLevel,false);
-        else loadLevel(level, false);
+        // Launch routing (v1.33): Daily by default; Campaign
+        // when today's Daily is already solved. Each mode's
+        // saved slot still restores exactly (see GameState).
+        String launchMode = GameState.launchMode(
+                prefs.getInt("lastDailyDone", 0), todayInt());
+        if ("campaign".equals(launchMode)) loadCampaign(campaignLevel, false);
+        else loadDaily(false);
     }
 
 

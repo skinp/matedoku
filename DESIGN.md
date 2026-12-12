@@ -1509,23 +1509,25 @@ Persisted settings, with defaults for fresh installs and upgrades:
 | Double-tap exits Draft | **on** |
 | Difficulty preference (Endless) | Any |
 | Endless level | 1 |
-| Last-used mode | Endless (relaunch returns to last-used mode) |
+| Launch mode | Daily; Campaign when today's Daily is solved (v1.33) |
 
 Also persisted: completed count, stats aggregates + history log
 (§11), personal bests (§11.3), daily streak / best streak /
-last-daily-done date, and the two board snapshots (§14.2). Storage
+last-daily-done date, and the three board snapshots (§14.2). Storage
 is app-private on-device storage only (Android `SharedPreferences`
 file `pawdoku`; iOS `UserDefaults`/app container equivalent).
 Uninstalling deletes everything. **Global settings win over snapshot
 copies on restore:** a setting changed in one mode must not revert
 when switching back.
 
-### 14.2 Dual-slot full-state snapshots
+### 14.2 Per-mode full-state snapshots
 
-Daily and Endless each own an independent **full-state snapshot
-slot**. Switching modes — in-session or across relaunch — restores
-each mode's **exact** board and state; relaunch returns to the
-last-used mode. Board identity is by deterministic regeneration
+Daily, Endless and Campaign each own an independent **full-state
+snapshot slot**. Switching modes restores each mode's **exact**
+board and state. Cold launch routing (v1.33): open Daily, unless
+today's Daily is already solved, in which case open Campaign at
+the saved campaign level; the last-used mode no longer decides
+the launch screen. Board identity is by deterministic regeneration
 (level + difficulty preference, or daily date + dealt-under
 algorithm), so regions/solution are identical after restore and are
 not stored.
@@ -1820,7 +1822,7 @@ web leaderboard is opt-in, aggregates only.
 | D7 | Draft double-tap **exits + clears ghosts, never commits** (setting default on) | v1.12 double-tap commits ghost |
 | D8 | Personal bests size×grade, Normal (incl. autofinished) and Zen separate grids, Daily+Endless together, whole-second ties keep earlier, clean badge needs clean + never-restarted | — |
 | D9 | Daily locks once solved; no manual Daily restart; stats reset reopens today | Replayable daily |
-| D10 | Dual-slot full-state persistence; relaunch to last-used mode | Single saved board |
+| D10 | Per-mode full-state persistence; launch Daily unless solved today, then Campaign (v1.33) | Single saved board; relaunch to last-used mode (pre-v1.33) |
 | D11 | Board-first B+C hybrid UI, Frappé, Lucide-style icons, 3×3 block logo, flame+number, no player-facing level numbers | Dashboard/avatar-logo layouts |
 | D12 | Keep screen awake default on, zero-permission mechanism | System timeout dimming |
 | D13 | Grades: arc consistency = Expert, Master = deep contradiction only; par table §9 | Earlier grade calibration |
