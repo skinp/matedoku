@@ -685,9 +685,8 @@ void showHelp() {
             "Your fastest solve for each board size \u00D7 "
             + "grade, Daily and Campaign together \u2014 the "
             + "full grids live in Stats \u2192 Records. "
-            + "Normal and Zen keep separate records, never "
-            + "mixed: a board Zen touched at any point counts "
-            + "as Zen. In Normal, Finish it solves count too, "
+            + "Historical Zen records stay separate from Normal; "
+            + "Zen is now Endless-only. Finish it solves count too, "
             + "badged autofinished. Hints, "
             + "hearts lost and restarts still count; a record "
             + "is badged clean only for a clean, "
@@ -801,9 +800,14 @@ void showSettings() {
         col.removeAllViews();
         col.addView(brandHeader("Settings"));
 
-        col.addView(sectionLabel("ZEN MODE"));
-        choiceRow(col, new String[]{"Off", "On"}, host.zen ? 1 : 0, pos -> {
-            host.zen = pos == 1;
+        col.addView(sectionLabel("ZEN MODE \u00B7 ENDLESS ONLY"));
+        if (!ZenPolicy.allowed(host.dailyMode, host.campaignMode)) {
+            helperText(col, "Zen is available in Endless only. "
+                    + "Daily and Campaign always use hearts, "
+                    + "the hint budget and timer pressure.");
+        } else choiceRow(col, new String[]{"Off", "On"}, host.zen ? 1 : 0, pos -> {
+            host.endlessZen = pos == 1;
+            host.zen = host.endlessZen;
             // Zen touching this host.attempt makes its record a
             // Zen record, even if toggled back off (v1.17).
             if (host.zen && !host.boardDone) host.attempt.zenUsed = true;
@@ -813,9 +817,9 @@ void showSettings() {
             host.updateStatus();
             fill[0].run();
         });
-        helperText(col, "No hearts, unlimited hints, "
-                + "no timer pressure. Boards Zen touches set "
-                + "Zen records, separate from Normal.");
+        if (ZenPolicy.allowed(host.dailyMode, host.campaignMode))
+            helperText(col, "Endless only: no hearts, unlimited hints, "
+                    + "no timer pressure.");
 
         col.addView(sectionLabel("TIMER"));
         choiceRow(col, new String[]{"Soft par", "Hard limit", "Strike"},

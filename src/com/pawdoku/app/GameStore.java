@@ -18,7 +18,7 @@ final class GameStore {
     }
 
 void save() {
-    host.prefs.edit().putInt("level", host.level).putBoolean("zen", host.zen)
+    host.prefs.edit().putInt("level", host.level).putBoolean("zen", host.endlessZen)
             .putInt("completed", host.completed).putInt("diffPref", host.diffPref)
             .putInt("timerMode", host.timerMode)
             .putBoolean("draftEnabled", host.draftEnabled)

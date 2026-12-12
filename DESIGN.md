@@ -114,8 +114,8 @@ stored grid whenever needed, so they can never drift out of sync.
 | Streak | per-mode independent (flame = current mode) | Campaign/Endless any solve +1 |
 | Records | shares the size×grade grids with Campaign (§11.3) | none (stat-free) |
 
-**Zen** is a modifier, not a board type (§4.4). It can be toggled in
-Settings at any time and applies to whichever mode is on screen.
+**Zen** is an Endless-only modifier (§4.5), toggled in Settings
+while in Endless. Daily and Campaign never use Zen.
 
 ---
 
@@ -250,7 +250,10 @@ Daily / Endless / Campaign.
 
 ### 4.5 Zen
 
-Zen is a modifier toggled in Settings (default **off**). In Zen:
+Zen is an Endless-only modifier toggled in Settings while in
+Endless (default **off**; v1.52). Daily/Campaign force Zen off and
+hide the toggle; the legacy global preference migrates to the
+Endless preference. In Zen:
 
 - **No strike pressure:** wrong placements cost no hearts (they still
   leave a red X and count as mistakes/strikes in stats).
@@ -259,12 +262,9 @@ Zen is a modifier toggled in Settings (default **off**). In Zen:
   any kind can fire (§6.1).
 - **Unlimited hint ladders** (no hint budget, §6.2); hints still
   count, so a Zen solve using hints is not clean.
-- **Separate records:** a board Zen touches at any point during an
-  attempt counts as Zen for personal bests, even if Zen is toggled
-  back off before the last Mate (§11.3). Toggling Zen on mid-attempt
-  marks the attempt Zen-used; dealing/restarting a board while Zen
-  is on does the same. Toggling Zen preserves elapsed/remaining
-  clock state; it never resets the clock.
+- **Historical records:** pre-v1.52 Zen attempts/records keep their
+  Zen flag; Endless itself is stat-free, so no new Zen records are
+  created. Toggling Zen preserves elapsed/remaining clock state.
 - Hearts display shows the Zen state ("Zen mode, no hearts") rather
   than filled hearts.
 

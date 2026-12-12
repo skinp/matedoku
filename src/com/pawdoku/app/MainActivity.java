@@ -109,7 +109,8 @@ public class MainActivity extends Activity implements BoardView.Host {
     final Handler ui = new Handler(Looper.getMainLooper());
 
     int level;
-    boolean zen;
+    boolean zen; // effective current-board Zen (Endless only)
+    boolean endlessZen; // persisted Zen preference, applied in Endless
     int completed;
     int diffPref;    // 0 Any, 1 Easy .. 5 Master, 6 Extreme
     boolean draftEnabled;  // Settings switch: Draft mode available at all
@@ -259,7 +260,9 @@ public class MainActivity extends Activity implements BoardView.Host {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("pawdoku", MODE_PRIVATE);
         level = prefs.getInt("level", 1);
-        zen = prefs.getBoolean("zen", GameConfig.DEFAULT_ZEN);
+        // Migration: legacy global Zen pref becomes Endless-only.
+        endlessZen = prefs.getBoolean("zen", GameConfig.DEFAULT_ZEN);
+        zen = false;
         completed = prefs.getInt("completed", 0);
         diffPref = prefs.getInt("diffPref", GameConfig.DEFAULT_DIFF_PREF);
         // Old values 1..3 meant Easy/Medium/Hard and keep that meaning in

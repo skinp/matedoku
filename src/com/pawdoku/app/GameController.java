@@ -179,6 +179,7 @@ void loadLevel(final int lvl, boolean abandonCurrent,
     if (abandonCurrent && !host.dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
     host.diffPref = newDiffPref;
     host.dailyMode = false; host.campaignMode=false;
+    host.zen = ZenPolicy.effective(host.endlessZen, false, false);
     host.manualPaused = false;
     host.boardDone = false;
     host.boardSolved = false;
@@ -271,7 +272,7 @@ void loadCampaign(int lvl, boolean abandonCurrent) {
     host.persistGameState();
     if (abandonCurrent && host.campaignMode && lvl!=host.campaignLevel) recordAttempt(Stats.RESULT_ABANDONED);
     host.campaignLevel=Campaign.clampLevel(Math.min(lvl,host.campaignUnlocked));
-    host.dailyMode=false; host.campaignMode=true; host.manualPaused=false; host.campaignReplay=host.campaignStars[host.campaignLevel]>0;
+    host.dailyMode=false; host.campaignMode=true; host.zen=false; host.manualPaused=false; host.campaignReplay=host.campaignStars[host.campaignLevel]>0;
     host.boardDone=false; host.boardSolved=false; host.boardRestarts=0;
     host.generating=true; host.puzzle=null; host.clearHintLadder(); host.undoStack.clear();
     host.prefs.edit().putString("lastMode","campaign").apply(); host.store.persistCampaign();
@@ -294,7 +295,7 @@ void loadDaily(boolean abandonCurrent) {
     host.persistGameState();
     if (abandonCurrent && host.dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
     host.boardRestarts = 0;
-    host.dailyMode = true; host.campaignMode=false;
+    host.dailyMode = true; host.campaignMode=false; host.zen=false;
     host.manualPaused = false;
     host.boardDone = false;
     host.boardSolved = false;
@@ -827,15 +828,19 @@ void lose() {
     host.boardDone = true;
     host.refreshFinishButton();
     host.persistGameState();
-    host.showPausedDialog(new AlertDialog.Builder(host)
+    AlertDialog.Builder b = new AlertDialog.Builder(host)
             .setTitle("Out of hearts")
-            .setMessage("No penalty — just try the same board again, "
+            .setMessage(ZenPolicy.allowed(host.dailyMode, host.campaignMode)
+                    ? "No penalty — just try the same board again, "
                     + "or switch on Zen mode for unlimited mistakes "
-                    + "and unlimited hints.")
+                    + "and unlimited hints."
+                    : "No penalty — just try the same board again.")
             .setCancelable(false)
-            .setPositiveButton("Try again", (d, w) -> restart())
-            .setNeutralButton("Zen mode", (d, w) -> {
-                host.zen = true; host.save(); restart();
-            }));
+            .setPositiveButton("Try again", (d, w) -> restart());
+    if (ZenPolicy.allowed(host.dailyMode, host.campaignMode))
+        b.setNeutralButton("Zen mode", (d, w) -> {
+            host.endlessZen = true; host.zen = true; host.save(); restart();
+        });
+    host.showPausedDialog(b);
 }
 }

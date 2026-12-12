@@ -1,4 +1,5 @@
 import com.pawdoku.app.ModeStreaks;
+import com.pawdoku.app.ZenPolicy;
 import com.pawdoku.app.Puzzle;
 import com.pawdoku.app.Stats;
 import com.pawdoku.app.GameTimer;
@@ -2424,6 +2425,11 @@ public class TestHarness {
             if(GameState.sanitizedDailyStreak(3,20261211,20261211,20261210,java.util.Arrays.asList(20261209,20261210,20261211))!=3){System.out.println("FAIL streak sanitize real3");failures++;}
             if(GameState.sanitizedDailyStreak(5,20261201,20261211,20261210,java.util.Arrays.asList(20261201))!=0){System.out.println("FAIL streak sanitize stale");failures++;}
             System.out.println("campaign tests done");
+        }
+        { // Zen Endless-only v1.52 + legacy pref migration semantics
+            if(!ZenPolicy.allowed(false,false)||ZenPolicy.allowed(true,false)||ZenPolicy.allowed(false,true)){System.out.println("FAIL zen allowed");failures++;}
+            if(!ZenPolicy.effective(true,false,false)||ZenPolicy.effective(true,true,false)||ZenPolicy.effective(true,false,true)||ZenPolicy.effective(false,false,false)){System.out.println("FAIL zen effective");failures++;}
+            System.out.println("zen policy tests done");
         }
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");
         if (failures > 0) System.exit(1);

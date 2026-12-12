@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.52 (versionCode 53) — 2026-12-12
+
+- Zen mode is Endless-only: Daily and Campaign always use hearts,
+  hint budget and timer pressure; Settings toggle removed there and
+  the out-of-hearts Zen shortcut only appears in Endless. Legacy
+  global Zen preference migrates to the Endless preference and is
+  restored when returning to Endless; historical Zen records and
+  in-progress attempt flags are preserved.
+
 ## 1.51 (versionCode 52) — 2026-12-12
 
 - Undo barrier on failed hit: a wrong Mate placement (or timeout
