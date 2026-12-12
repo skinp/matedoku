@@ -99,6 +99,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     int hintStep, hintTechnique;
     int hintTargetR = -1, hintTargetC = -1;
     String hintKey;
+    String[] hintTexts; // lookAt/chain/action for current ladder
     boolean[][] hintHighlight, hintStep2;
     int dialogDepth; // >0 while any sheet/dialog is open (timer paused)
     boolean manualPaused;
@@ -332,8 +333,11 @@ public class MainActivity extends Activity implements BoardView.Host {
 
     void showHintBanner() {
         if (hintBanner == null || hintStep <= 0) return;
-        String text = HintLadder.explain(hintTechnique, hintKey,
-                hintStep);
+        String text = hintTexts != null
+                && hintStep >= 1 && hintStep <= 3
+                ? hintTexts[hintStep - 1]
+                : HintLadder.explain(hintTechnique, hintKey,
+                        hintStep);
         if (!zen && hintStep < 3)
             text += "  Tap Hint again to escalate (free).";
         text += "  \u2715 tap to dismiss";
@@ -398,6 +402,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         hintTechnique = 0;
         hintTargetR = hintTargetC = -1;
         hintKey = null;
+        hintTexts = null;
         hintHighlight = null;
         hintStep2 = null;
         hintR = hintC = -1;

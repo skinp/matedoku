@@ -241,8 +241,8 @@ class BoardView extends View {
                 boolean border = r == 0 || r == n
                         || host.puzzle().region[r - 1][c] != host.puzzle().region[r][c];
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(border ? 0x88232634 : 0x33232634);
-                paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
+                paint.setColor(border ? 0xCC232634 : 0x33232634);
+                paint.setStrokeWidth(border ? dp(1.8f) : dp(0.7f));
                 canvas.drawLine(ox + c * cell, oy + r * cell,
                         ox + (c + 1) * cell, oy + r * cell, paint);
             }
@@ -251,8 +251,8 @@ class BoardView extends View {
                 boolean border = c == 0 || c == n
                         || host.puzzle().region[r][c - 1] != host.puzzle().region[r][c];
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(border ? 0x88232634 : 0x33232634);
-                paint.setStrokeWidth(border ? dp(1.1f) : dp(0.7f));
+                paint.setColor(border ? 0xCC232634 : 0x33232634);
+                paint.setStrokeWidth(border ? dp(1.8f) : dp(0.7f));
                 canvas.drawLine(ox + c * cell, oy + r * cell,
                         ox + c * cell, oy + (r + 1) * cell, paint);
             }

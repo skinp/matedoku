@@ -28,9 +28,16 @@ import java.util.List;
  * multi-step contradiction (Master) is NOT searched; such
  * boards fall back to the nudge rather than faking a technique.
  *
- * Ladder steps for one deduction: 1 nudge (technique name +
- * highlighted unit/cells, no answer), 2 elimination (ringed
- * forced X squares), 3 reveal (glow the Mate). The key
+ * Ladder steps for one deduction (owner-confirmed v1.25, every
+ * technique class): 1 Nudge = look at these cells/regions/lines
+ * (involved cells highlighted, technique named, no answer);
+ * 2 = the rough chain you should think about, plain-language
+ * reasoning with the involved cells; 3 = just do this: place
+ * the Mate here / X these cells, explicit coordinates. Guards:
+ * never hint a satisfied row/column/region, never ring an
+ * already-X / auto-X / already-eliminated cell (blocked-unit
+ * suspect marks excepted — they are the point), and every
+ * deduction must advance the live board. The key
  * identifies the deduction across taps: marking an elimination
  * or an unrelated X keeps the same key (escalation stays on the
  * same ladder), while resolving it moves to a new deduction.
@@ -57,10 +64,21 @@ public final class HintLadder {
         public final List<int[]> highlight;
         /** Step-2 ringed cells (forced X, or suspect marks if blocked). */
         public final List<int[]> step2Cells;
+        /** Step 1: look at these cells/regions/lines. */
+        public final String lookAt;
+        /** Step 2: plain-language reasoning chain. */
+        public final String chain;
+        /** Step 3: explicit action (place Mate / X cells). */
+        public final String action;
+
+        public String explain(int step) {
+            return step >= 3 ? action : step == 2 ? chain : lookAt;
+        }
 
         Deduction(int technique, String name, String key,
                   int targetR, int targetC,
-                  List<int[]> highlight, List<int[]> step2Cells) {
+                  List<int[]> highlight, List<int[]> step2Cells,
+                  String lookAt, String chain, String action) {
             this.technique = technique;
             this.name = name;
             this.key = key;
@@ -68,6 +86,9 @@ public final class HintLadder {
             this.targetC = targetC;
             this.highlight = highlight;
             this.step2Cells = step2Cells;
+            this.lookAt = lookAt;
+            this.chain = chain;
+            this.action = action;
         }
     }
 
@@ -91,52 +112,79 @@ public final class HintLadder {
         }
     }
 
+    private static final String[] COLOUR_NAMES = {
+            "red", "peach", "yellow", "green", "teal",
+            "sky", "blue", "mauve", "pink", "lavender"};
+
+    static String colourName(int g) {
+        return COLOUR_NAMES[Math.abs(g) % COLOUR_NAMES.length];
+    }
+
+    static String cellName(int r, int c) {
+        return "row " + (r + 1) + ", column " + (c + 1);
+    }
+
+    static String cellsName(List<int[]> cells) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) sb.append(i == cells.size() - 1 ? " and " : ", ");
+            sb.append(cellName(cells.get(i)[0], cells.get(i)[1]));
+        }
+        return sb.toString();
+    }
+
+    private static String unitName(int kind, int idx) {
+        return kind == 0 ? "row " + (idx + 1)
+                : kind == 1 ? "column " + (idx + 1)
+                : "the " + colourName(idx) + " colour";
+    }
+
     /** Banner/toast text for a ladder step. Step 1 never names
      *  the answer cell; step 3 is the only reveal. */
     public static String explain(int technique, String key, int step) {
         String name = nameFor(technique, key);
         if (step >= 3)
-            return "💡 Reveal · " + name
+            return "💡 Do this · Reveal · " + name
                     + " — a Mate belongs on the glowing square.";
         if (step == 2) {
             switch (technique) {
                 case BLOCKED:
-                    return "💡 Elimination · " + name
+                    return "💡 Chain · " + name
                             + " — check the ringed ✕ marks: one of "
                             + "them is blocking this Mate. Remove "
                             + "the wrong mark, then tap Hint again.";
                 case SINGLE_ROW:
                 case SINGLE_COL:
                 case SINGLE_REGION:
-                    return "💡 Elimination · " + name
+                    return "💡 Chain · " + name
                             + " — every other square in the "
                             + "highlighted unit is out (ringed ✕). "
                             + "One square remains.";
                 case POINTING:
-                    return "💡 Elimination · Pointing — the ringed "
+                    return "💡 Chain · Pointing — the ringed "
                             + "✕ squares can't hold a Mate: this "
                             + "colour's Mate must land in the "
                             + "highlighted line, so the rest of "
                             + "that line is out.";
                 case LOCKING:
-                    return "💡 Elimination · Locking — the ringed "
+                    return "💡 Chain · Locking — the ringed "
                             + "✕ squares can't hold a Mate: this "
                             + "line's Mate claims the highlighted "
                             + "colour, so that colour is out "
                             + "elsewhere.";
                 case SUBSET:
-                    return "💡 Elimination · Subset pair — two "
+                    return "💡 Chain · Subset pair — two "
                             + "colours claim the highlighted lines "
                             + "between them, so the ringed ✕ "
                             + "squares of other colours there "
                             + "are out.";
                 case ARC:
-                    return "💡 Elimination · Arc consistency — the "
+                    return "💡 Chain · Arc consistency — the "
                             + "ringed ✕ square is out: putting a "
                             + "Mate there would strand another "
                             + "row or colour with nowhere to go.";
                 default:
-                    return "💡 Elimination · Nudge — the ringed ✕ "
+                    return "💡 Chain · Nudge — the ringed ✕ "
                             + "square can't hold that colour's Mate.";
             }
         }
@@ -305,8 +353,23 @@ public final class HintLadder {
                         : kind == 1 ? "col" : "row";
                 String key = "BLOCKED:" + kindName + idx
                         + ":" + targetR + "," + sol[targetR];
+                String unitLabel = unitName(kind, idx);
                 return new Deduction(BLOCKED, nameFor(BLOCKED, key),
-                        key, targetR, sol[targetR], unit, suspects);
+                        key, targetR, sol[targetR], unit, suspects,
+                        "💡 Nudge · " + nameFor(BLOCKED, key)
+                                + " — look at " + unitLabel
+                                + " (highlighted) and your ✕ marks in it.",
+                        "💡 Chain · " + nameFor(BLOCKED, key) + " — 1) "
+                                + unitLabel + " still needs its Mate. "
+                                + "2) Every square in it is eliminated. "
+                                + "3) So one of your ✕ marks there ("
+                                + cellsName(suspects)
+                                + ") must be wrong.",
+                        "💡 Do this · Remove the wrong ✕ among "
+                                + cellsName(suspects)
+                                + " — the Mate for " + unitLabel
+                                + " belongs at "
+                                + cellName(targetR, sol[targetR]) + ".");
             }
         }
         return null;
@@ -338,11 +401,11 @@ public final class HintLadder {
                 if (cands.size() != 1) continue;
                 int tr = cands.get(0)[0], tc = cands.get(0)[1];
                 if (sol[tr] != tc) continue; // false marks: skip
+                // Ring only live candidates: never already-X /
+                // auto-X / eliminated cells (v1.25 guard).
                 List<int[]> elims = new ArrayList<>();
-                for (int[] cell : unit)
-                    if (!(cell[0] == tr && cell[1] == tc)
-                            && state[cell[0]][cell[1]]
-                                    != Eliminations.MATE)
+                for (int[] cell : cands)
+                    if (!(cell[0] == tr && cell[1] == tc))
                         elims.add(cell);
                 int tech = kind == 0 ? SINGLE_ROW
                         : kind == 1 ? SINGLE_COL : SINGLE_REGION;
@@ -351,8 +414,20 @@ public final class HintLadder {
                 String key = nameFor(tech, null).replace(' ', '_')
                         .toUpperCase(java.util.Locale.US)
                         + ":" + kindName + idx + ":" + tr + "," + tc;
+                String unitLabel = unitName(kind, idx);
                 return new Deduction(tech, nameFor(tech, key), key,
-                        tr, tc, unit, elims);
+                        tr, tc, unit, elims,
+                        "💡 Nudge · " + nameFor(tech, key)
+                                + " — look at " + unitLabel
+                                + " (highlighted). Count the squares "
+                                + "in it that can still hold a Mate.",
+                        "💡 Chain · " + nameFor(tech, key) + " — 1) "
+                                + unitLabel + " needs exactly one Mate. "
+                                + "2) Placed Mates and your ✕ marks "
+                                + "eliminate every square in it but one. "
+                                + "3) That last square is forced.",
+                        "💡 Do this · Place the Mate at "
+                                + cellName(tr, tc) + ".");
             }
         }
         return null;
@@ -390,7 +465,24 @@ public final class HintLadder {
                     String key = "POINTING:region" + g + ":row" + r;
                     return new Deduction(POINTING,
                             nameFor(POINTING, key), key,
-                            targetR, sol[targetR], hl, elims);
+                            targetR, sol[targetR], hl, elims,
+                            "💡 Nudge · Pointing — look at the "
+                                    + colourName(g) + " colour's "
+                                    + "remaining squares ("
+                                    + cellsName(cands)
+                                    + ") and row " + (r + 1) + ".",
+                            "💡 Chain · Pointing — 1) Every square "
+                                    + "left in the " + colourName(g)
+                                    + " colour is in row " + (r + 1)
+                                    + ". 2) So row " + (r + 1)
+                                    + "'s Mate is the " + colourName(g)
+                                    + " one. 3) Every other colour in "
+                                    + "that row is out.",
+                            "💡 Do this · X " + cellsName(elims)
+                                    + ". The " + colourName(g)
+                                    + " Mate belongs at "
+                                    + cellName(targetR, sol[targetR])
+                                    + ".");
                 }
             }
             if (Integer.bitCount(colMask) == 1) {
@@ -405,7 +497,24 @@ public final class HintLadder {
                     String key = "POINTING:region" + g + ":col" + c;
                     return new Deduction(POINTING,
                             nameFor(POINTING, key), key,
-                            targetR, sol[targetR], hl, elims);
+                            targetR, sol[targetR], hl, elims,
+                            "💡 Nudge · Pointing — look at the "
+                                    + colourName(g) + " colour's "
+                                    + "remaining squares ("
+                                    + cellsName(cands)
+                                    + ") and column " + (c + 1) + ".",
+                            "💡 Chain · Pointing — 1) Every square "
+                                    + "left in the " + colourName(g)
+                                    + " colour is in column " + (c + 1)
+                                    + ". 2) So column " + (c + 1)
+                                    + "'s Mate is the " + colourName(g)
+                                    + " one. 3) Every other colour in "
+                                    + "that column is out.",
+                            "💡 Do this · X " + cellsName(elims)
+                                    + ". The " + colourName(g)
+                                    + " Mate belongs at "
+                                    + cellName(targetR, sol[targetR])
+                                    + ".");
                 }
             }
         }
@@ -422,6 +531,13 @@ public final class HintLadder {
         for (int kind = 0; kind <= 1; kind++) { // row, then col
             for (int idx = 0; idx < n; idx++) {
                 if (kind == 0 && rowPlaced[idx]) continue;
+                if (kind == 1) { // satisfied column: never hint it
+                    boolean colPlaced = false;
+                    for (int r = 0; r < n; r++)
+                        if (rowPlaced[r] && sol[r] == idx)
+                            colPlaced = true;
+                    if (colPlaced) continue;
+                }
                 List<int[]> cands = new ArrayList<>();
                 int gMask = 0;
                 for (int i = 0; i < n; i++) {
@@ -451,8 +567,26 @@ public final class HintLadder {
                 hl.addAll(elims);
                 String key = "LOCKING:" + (kind == 0 ? "row" : "col")
                         + idx + ":region" + g;
+                String lineLabel = (kind == 0 ? "row " : "column ")
+                        + (idx + 1);
                 return new Deduction(LOCKING, nameFor(LOCKING, key),
-                        key, targetR, sol[targetR], hl, elims);
+                        key, targetR, sol[targetR], hl, elims,
+                        "💡 Nudge · Locking — look at " + lineLabel
+                                + "'s remaining squares ("
+                                + cellsName(cands) + ") and the "
+                                + colourName(g) + " colour.",
+                        "💡 Chain · Locking — 1) Every square left "
+                                + "in " + lineLabel + " is "
+                                + colourName(g) + ". 2) So the "
+                                + colourName(g) + " Mate is in "
+                                + lineLabel + ". 3) " + colourName(g)
+                                + " squares outside " + lineLabel
+                                + " are out.",
+                        "💡 Do this · X " + cellsName(elims)
+                                + ". The " + colourName(g)
+                                + " Mate belongs at "
+                                + cellName(targetR, sol[targetR])
+                                + ".");
             }
         }
         return null;
@@ -503,9 +637,34 @@ public final class HintLadder {
                     String key = "SUBSET:region" + g1 + ",region" + g2
                             + ":" + (kind == 0 ? "rows" : "cols")
                             + union;
+                    int[] lines = new int[2]; int li = 0;
+                    for (int i = 0; i < n; i++)
+                        if ((union & (1 << i)) != 0) lines[li++] = i;
+                    String lineLabel = (kind == 0 ? "rows " : "columns ")
+                            + (lines[0] + 1) + " and " + (lines[1] + 1);
                     return new Deduction(SUBSET,
                             nameFor(SUBSET, key), key,
-                            targetR, sol[targetR], hl, elims);
+                            targetR, sol[targetR], hl, elims,
+                            "💡 Nudge · Subset pair — look at the "
+                                    + colourName(g1) + " and "
+                                    + colourName(g2)
+                                    + " colours' remaining squares "
+                                    + "(highlighted) and " + lineLabel
+                                    + ".",
+                            "💡 Chain · Subset pair — 1) The "
+                                    + colourName(g1) + " and "
+                                    + colourName(g2)
+                                    + " Mates must both land in "
+                                    + lineLabel + " — their squares "
+                                    + "fit nowhere else. 2) Those two "
+                                    + "lines are claimed between them. "
+                                    + "3) Other colours in those lines "
+                                    + "are out.",
+                            "💡 Do this · X " + cellsName(elims)
+                                    + ". The " + colourName(g1)
+                                    + " Mate belongs at "
+                                    + cellName(targetR, sol[targetR])
+                                    + ".");
                 }
             }
         }
@@ -543,7 +702,7 @@ public final class HintLadder {
                             if (compatible(region, r, c, r2, c2))
                                 ok = true;
                         }
-                    if (!ok) {
+                    if (!ok && !rowCands.isEmpty()) {
                         witness = rowCands;
                         witnessKey = "row" + r2;
                     }
@@ -573,8 +732,32 @@ public final class HintLadder {
                 List<int[]> elims = new ArrayList<>();
                 elims.add(new int[]{r, c});
                 String key = "ARC:" + r + "," + c + ":" + witnessKey;
+                String witnessLabel = witnessKey.startsWith("row")
+                        ? "row " + (Integer.parseInt(
+                                witnessKey.substring(3)) + 1)
+                        : "the " + colourName(Integer.parseInt(
+                                witnessKey.substring(6))) + " colour";
                 return new Deduction(ARC, nameFor(ARC, key), key,
-                        r, sol[r], hl, elims);
+                        r, sol[r], hl, elims,
+                        "💡 Nudge · Arc consistency — look at "
+                                + cellName(r, c) + " (the "
+                                + colourName(region[r][c])
+                                + " colour) and " + witnessLabel
+                                + "'s remaining squares ("
+                                + cellsName(witness) + ").",
+                        "💡 Chain · Arc consistency — 1) Suppose "
+                                + "a Mate went at " + cellName(r, c)
+                                + ". 2) It would eliminate every "
+                                + "square left for " + witnessLabel
+                                + " (" + cellsName(witness)
+                                + ") by row/column/colour/touching. "
+                                + "3) " + witnessLabel
+                                + " would have nowhere to go — so "
+                                + cellName(r, c) + " is out.",
+                        "💡 Do this · X " + cellName(r, c)
+                                + ". Row " + (r + 1)
+                                + "'s Mate belongs at "
+                                + cellName(r, sol[r]) + ".");
             }
         }
         return null;
@@ -612,6 +795,22 @@ public final class HintLadder {
             }
         String key = "NUDGE:region" + bestG;
         return new Deduction(NUDGE, nameFor(NUDGE, key), key,
-                targetR, sol[targetR], bestCands, elims);
+                targetR, sol[targetR], bestCands, elims,
+                "💡 Nudge — look at the " + colourName(bestG)
+                        + " colour: only " + bestCount
+                        + " squares left for its Mate ("
+                        + cellsName(bestCands) + ").",
+                "💡 Chain · Nudge — no single forced step stands "
+                        + "out from your marks, so think about the "
+                        + colourName(bestG) + " colour first: it "
+                        + "has the fewest squares left (" + bestCount
+                        + "). The ringed square is verified out by "
+                        + "deeper checking — it is not that colour's "
+                        + "Mate, even though the short chain isn't "
+                        + "shown.",
+                "💡 Do this · X " + cellsName(elims)
+                        + ". The " + colourName(bestG)
+                        + " Mate belongs at "
+                        + cellName(targetR, sol[targetR]) + ".");
     }
 }

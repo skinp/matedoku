@@ -1787,18 +1787,19 @@ public class TestHarness {
             if (d == null || d.technique != HintLadder.SINGLE_ROW
                     || d.targetR != 3 || d.targetC != 1
                     || d.highlight.size() != 5
-                    || d.step2Cells.isEmpty()) {
+                    || !d.step2Cells.isEmpty()) { // live-candidate rings only
                 System.out.println("FAIL ladder row single");
                 failures++;
             }
             // Step texts: nudge names technique, reveal only at 3.
-            String e1 = HintLadder.explain(d.technique, d.key, 1);
-            String e2 = HintLadder.explain(d.technique, d.key, 2);
-            String e3 = HintLadder.explain(d.technique, d.key, 3);
-            if (!e1.contains("Row single") || e1.contains("glowing")
-                    || !e2.contains("Elimination")
-                    || !e3.contains("Reveal")
-                    || !e3.contains("glowing")) {
+            String e1 = d.explain(1);
+            String e2 = d.explain(2);
+            String e3 = d.explain(3);
+            if (!e1.contains("Nudge") || !e1.contains("Row single")
+                    || e1.contains("Do this")
+                    || !e2.contains("Chain")
+                    || !e3.contains("Do this")
+                    || !e3.contains("Place the Mate at row 4, column 2")) {
                 System.out.println("FAIL ladder step texts");
                 failures++;
             }
@@ -1922,14 +1923,38 @@ public class TestHarness {
                                     + hd.name);
                             failures++;
                         }
+                        // v1.25 ladder texts + guards, every class
+                        if (hd.lookAt == null || !hd.lookAt.contains("Nudge")
+                                || hd.chain == null || !hd.chain.contains("Chain")
+                                || hd.action == null || !hd.action.contains("Do this")
+                                || hd.lookAt.contains("Do this")) {
+                            System.out.println("FAIL ladder texts " + hd.name);
+                            failures++;
+                        }
+                        if (hst[hd.targetR][hd.targetC] == Eliminations.MATE) {
+                            System.out.println("FAIL ladder satisfied target");
+                            failures++;
+                        }
                         if (hd.technique != HintLadder.BLOCKED)
-                            for (int[] e : hd.step2Cells)
+                            for (int[] e : hd.step2Cells) {
+                                int sv = hst[e[0]][e[1]];
+                                if (sv == Eliminations.MANUAL_X
+                                        || sv == Eliminations.WRONG_X
+                                        || sv == Eliminations.MATE
+                                        || Eliminations.isAutoX(
+                                                hp.region, hst, e[0], e[1])) {
+                                    System.out.println(
+                                            "FAIL ladder rings dead cell "
+                                            + hd.name);
+                                    failures++;
+                                }
                                 if (hp.solutionCol[e[0]] == e[1]) {
                                     System.out.println(
                                             "FAIL ladder elim is "
                                             + "solution " + hd.name);
                                     failures++;
                                 }
+                            }
                     }
                 }
             for (int tech : new int[]{HintLadder.SINGLE_ROW,

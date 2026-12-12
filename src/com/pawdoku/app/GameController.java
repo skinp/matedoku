@@ -48,7 +48,14 @@ void applySnapshot(GameState g) {
         host.hintHighlight[host.hintR][host.hintC] = true;
         host.hintStep2 = new boolean[host.puzzle.n][host.puzzle.n];
     }
-    if (host.hintStep > 0 && !g.boardDone) host.showHintBanner();
+    if (host.hintStep > 0 && !g.boardDone) {
+        // Recompute ladder texts for the restored deduction.
+        HintLadder.Deduction d = HintLadder.find(host.puzzle.region,
+                host.puzzle.solutionCol, host.state);
+        if (d != null && d.key.equals(host.hintKey))
+            host.hintTexts = new String[]{d.lookAt, d.chain, d.action};
+        host.showHintBanner();
+    }
     else host.hideHintBanner();
     // Settings (host.zen/host.timerMode/draft) are global host.prefs and
     // win over the snapshot copy; only per-host.board toggles restore.
@@ -362,8 +369,7 @@ void hint() {
         host.attempt.hints++; // one credit per ladder, Zen included
         applyHintStep(d, 1);
     }
-    String text = HintLadder.explain(host.hintTechnique, host.hintKey,
-            host.hintStep);
+    String text = d.explain(host.hintStep);
     if (host.board != null) host.board.announceForAccessibility(text
             + (host.zen ? " Unlimited hints in Zen mode."
                     : " " + HintPolicy.hintsLeft(host.attempt.hints)
@@ -382,6 +388,7 @@ void applyHintStep(HintLadder.Deduction d, int step) {
     host.hintStep2 = step >= 2 ? maskOf(d.step2Cells) : null;
     host.hintR = step >= 3 ? d.targetR : -1;
     host.hintC = step >= 3 ? d.targetC : -1;
+    host.hintTexts = new String[]{d.lookAt, d.chain, d.action};
     host.showHintBanner();
 }
 boolean[][] maskOf(java.util.List<int[]> cells) {

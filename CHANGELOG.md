@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.25 (versionCode 26) — 2026-12-11
+
+Hint ladder clarity (owner-confirmed design, every technique).
+
+- Step 1 Nudge = look at these cells/regions/lines (involved
+  cells highlighted, technique + coordinates/colour names, no
+  answer). Step 2 = plain-language reasoning chain. Step 3 =
+  explicit "place Mate at row R, column C / X these cells".
+  Applies to blocked, singles, pointing, locking, subset, arc
+  and the honest nudge fallback.
+- Guards: never hint a satisfied row/column/region; never ring
+  already-X/auto-X/eliminated cells (blocked suspects excepted);
+  locking now skips satisfied columns; singles ring live
+  candidates only.
+- Region boundaries darker/thicker for similar-hue readability.
+
 ## 1.24 (versionCode 25) — 2026-12-11
 
 10x10 + Extreme tier (owner request). Daily unchanged: 7x7,

@@ -7,7 +7,7 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.24** (versionCode 25) in
+**Reference implementation:** Android, **v1.25** (versionCode 26) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
@@ -340,12 +340,24 @@ Hints are a **ladder**, not a one-tap reveal, on their own budget,
   each fresh attempt (restart, heart-exhaustion retry, new board).
 - **One credit buys a whole ladder** for one deduction, in three
   steps:
-  1. **Nudge** — technique name plus the highlighted row / column /
-     colour (unit and relevant candidates, yellow wash + outline).
-     No answer cell is named.
-  2. **Elimination** — the forced-X squares are ringed (peach ring +
-     X).
-  3. **Reveal** — the Mate's square glows (yellow wash + outline).
+  1. **Nudge** — "look at these cells/regions/lines": technique
+     name plus every involved cell/region/line highlighted
+     (yellow wash + outline), named in plain language with
+     coordinates/colour names. No answer, no conclusion.
+  2. **Chain** — the rough reasoning chain you should think
+     about, plain-language numbered steps naming the involved
+     cells/regions/lines and why they force the outcome; forced-X
+     squares ringed (peach ring + X).
+  3. **Do this** — explicit action: "Place the Mate at row R,
+     column C" and/or "X these cells: …"; the Mate's square glows.
+  This shape applies to **every** technique class (blocked,
+  singles, pointing, locking, subset, arc, nudge fallback —
+  fallback chain is honest that no short forced chain was found).
+  Guards: never hint a satisfied row/column/region, never ring an
+  already-X/auto-X/already-eliminated cell (blocked suspect marks
+  excepted), every deduction advances the live board. Region
+  boundaries render darker/thicker than same-region lines so
+  similar hues (teal/sky, mauve/lavender) stay readable.
   A banner names the step and technique with a one-line explanation
   (exact copy in §6.2.2). Escalating the **same** deduction is
   **always free**, even with the budget exhausted; re-tapping an
