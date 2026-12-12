@@ -56,7 +56,8 @@ public class Stats {
     public static String resultLabel(Record r) {
         return resultLabel(r.result)
                 + (r.result == RESULT_SOLVED && r.autofinished
-                        ? " · autofinished" : "");
+                        ? " · autofinished" : "")
+                + (r.replay ? " · replay" : "");
     }
 
     public static class Record {
@@ -75,6 +76,7 @@ public class Stats {
         public int restarts;      // prior restarts of this same board
         public boolean clean;
         public boolean autofinished; // v1.15 Finish it; clean-neutral
+        public boolean replay; // v1.44: Campaign replay of completed level
         public boolean zen; // v1.17: Zen touched this attempt;
                             // pre-v1.17 rows have no flag (Normal)
 
@@ -120,7 +122,8 @@ public class Stats {
                     + heartsLost + "," + hintsSpent + "," + draftsUsed + ","
                     + strikes + "," + restarts + "," + (clean ? 1 : 0)
                     + "," + (autofinished ? 1 : 0)
-                    + "," + (zen ? 1 : 0);
+                    + "," + (zen ? 1 : 0)
+                    + "," + (replay ? 1 : 0);
         }
 
         static Record decode(String line) {
@@ -129,7 +132,7 @@ public class Stats {
                 // 14 fields pre-v1.15 (autofinished defaults false),
                 // 15 from v1.15, 16 from v1.17 (zen defaults
                 // false = Normal for older rows).
-                if (f.length < 14 || f.length > 16) return null;
+                if (f.length < 14 || f.length > 17) return null;
                 Record r = new Record();
                 r.timestamp = Long.parseLong(f[0]);
                 r.mode = f[1];
@@ -145,7 +148,8 @@ public class Stats {
                 r.strikes = Integer.parseInt(f[11]);
                 r.restarts = Integer.parseInt(f[12]);
                 r.autofinished = f.length >= 15 && "1".equals(f[14]);
-                r.zen = f.length == 16 && "1".equals(f[15]);
+                r.zen = f.length >= 16 && "1".equals(f[15]);
+                r.replay = f.length == 17 && "1".equals(f[16]);
                 // Pre-v1.21 rows stored clean=0 for every
                 // autofinished solve; re-derive clean for those
                 // from hearts/hints/strikes so history heals.

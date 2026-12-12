@@ -232,7 +232,7 @@ void loadCampaign(int lvl, boolean abandonCurrent) {
     host.persistGameState();
     if (abandonCurrent && host.campaignMode && lvl!=host.campaignLevel) recordAttempt(Stats.RESULT_ABANDONED);
     host.campaignLevel=Campaign.clampLevel(Math.min(lvl,host.campaignUnlocked));
-    host.dailyMode=false; host.campaignMode=true; host.manualPaused=false;
+    host.dailyMode=false; host.campaignMode=true; host.manualPaused=false; host.campaignReplay=host.campaignStars[host.campaignLevel]>0;
     host.boardDone=false; host.boardSolved=false; host.boardRestarts=0;
     host.generating=true; host.puzzle=null; host.clearHintLadder(); host.undoStack.clear();
     host.prefs.edit().putString("lastMode","campaign").apply(); host.store.persistCampaign();
@@ -306,6 +306,9 @@ void loadDaily(boolean abandonCurrent) {
 void restart() {
     if (host.puzzle == null || host.finishing) return;
     if (host.dailyMode && host.boardSolved) return; // daily locked once solved
+    if (host.campaignMode && host.campaignStars[host.campaignLevel] > 0)
+        host.campaignReplay = true; // replaying a completed level
+    host.boardDone = false; host.boardSolved = false;
     host.manualPaused = false;
     // v1.19: an unstarted restart records nothing and does
     // not count toward the host.board's restart tally either.
@@ -711,7 +714,7 @@ void win() {
     host.boardDone = true;
     host.boardSolved = true;
     if (host.campaignMode) { int stars=Campaign.starsFor(host.attempt.isClean(),host.attempt.hints,host.attempt.heartsLost);
-        host.campaignStars[host.campaignLevel]=Math.max(host.campaignStars[host.campaignLevel],stars);
+        host.campaignStars[host.campaignLevel]=Math.max(host.campaignStars[host.campaignLevel],stars); host.campaignBestMs[host.campaignLevel]=Campaign.improveBestMs(host.campaignBestMs[host.campaignLevel],host.timer.elapsedMs);
         host.campaignUnlocked=Math.max(host.campaignUnlocked,Math.min(Campaign.TOTAL_LEVELS,host.campaignLevel+1));
         host.completed++; host.store.persistCampaign(); }
     else if (host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
@@ -751,6 +754,11 @@ void recordAttempt(int result) {
             host.attempt.autofinished
                     && result == Stats.RESULT_SOLVED,
             host.attempt.zenUsed);
+    r.replay = host.campaignMode && host.campaignReplay;
+    if (host.campaignMode) {
+        host.campaignAttempts[host.campaignLevel]++;
+        host.store.persistCampaign();
+    }
     host.stats.add(r);
     if (result == Stats.RESULT_SOLVED) {
         // Judge the personal best once, here, and keep the

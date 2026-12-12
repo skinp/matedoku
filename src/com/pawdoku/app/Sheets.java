@@ -552,7 +552,8 @@ void showGameSheet() {
     }
     if (host.campaignMode) {
         col.addView(sectionLabel("CAMPAIGN LEVEL"));
-        helperText(col,"Level "+host.campaignLevel+" of "+Campaign.TOTAL_LEVELS+" \u00B7 unlocked to "+host.campaignUnlocked+" \u00B7 stars "+Campaign.starsLabel(host.campaignStars[host.campaignLevel])+" \u00B7 total "+Campaign.totalStars(host.campaignStars)+" / "+(3*Campaign.TOTAL_LEVELS));
+        helperText(col,"Level "+host.campaignLevel+" of "+Campaign.TOTAL_LEVELS+" \u00B7 unlocked to "+host.campaignUnlocked+" \u00B7 stars "+Campaign.starsLabel(host.campaignStars[host.campaignLevel])+" \u00B7 total "+Campaign.totalStars(host.campaignStars)+" / "+(3*Campaign.TOTAL_LEVELS)+" \u00B7 attempts "+host.campaignAttempts[host.campaignLevel]+(host.campaignBestMs[host.campaignLevel]>0?" \u00B7 best "+(host.campaignBestMs[host.campaignLevel]/1000)+"s":""));
+        if (host.campaignStars[host.campaignLevel]>0) actionRow(col,IconView.RESTART,"Replay level","Best stars/time kept \u00B7 only improves",v->{if(holder[0]!=null)holder[0].dismiss();host.restart();});
         if (host.campaignLevel>1) actionRow(col,IconView.RESTART,"Previous level","Level "+(host.campaignLevel-1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel-1,true);});
         if (host.campaignLevel<host.campaignUnlocked) actionRow(col,IconView.PLAY,"Next level","Level "+(host.campaignLevel+1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel+1,true);});
         if (host.campaignUnlocked>host.campaignLevel+1) actionRow(col,IconView.PLAY,"Latest unlocked","Level "+host.campaignUnlocked,v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignUnlocked,true);});

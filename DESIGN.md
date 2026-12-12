@@ -242,7 +242,10 @@ previous/next/latest-unlocked navigation), retry same board,
 separate saved slot, stats tracked. Stars persist as one digit
 per level; a 120-digit string from v1.31 decodes with levels
 121-200 at zero, so progress carries over. Clearing stats wipes
-campaign progress/unlocked/stars. Menu mode selector:
+campaign progress/unlocked/stars. Completed levels can be
+replayed anytime (v1.44): best stars/time per level only
+improve, attempts per level counted, history labelled
+replay, records update only when faster. Menu mode selector:
 Daily / Endless / Campaign.
 
 ### 4.5 Zen

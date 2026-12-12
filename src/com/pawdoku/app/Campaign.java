@@ -109,6 +109,33 @@ public final class Campaign {
         return a;
     }
 
+    public static int[] decodeInts(String s) {
+        int[] a = new int[TOTAL_LEVELS + 1];
+        if (s != null && !s.isEmpty()) {
+            String[] f = s.split(",");
+            for (int i = 0; i < Math.min(f.length, TOTAL_LEVELS); i++) {
+                try { a[i + 1] = Math.max(0, Integer.parseInt(f[i])); }
+                catch (Exception e) { a[i + 1] = 0; }
+            }
+        }
+        return a;
+    }
+
+    public static String encodeInts(int[] a) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= TOTAL_LEVELS; i++) {
+            if (i > 1) sb.append(',');
+            sb.append(a != null && i < a.length ? Math.max(0, a[i]) : 0);
+        }
+        return sb.toString();
+    }
+
+    /** Replay only improves: returns new best time (0 = none). */
+    public static int improveBestMs(int previousMs, long candidateMs) {
+        int c = (int) Math.max(0, Math.min(Integer.MAX_VALUE, candidateMs));
+        return previousMs <= 0 ? c : Math.min(previousMs, c);
+    }
+
     public static String encodeStars(int[] a) {
         StringBuilder sb = new StringBuilder(TOTAL_LEVELS);
         for (int i = 1; i <= TOTAL_LEVELS; i++) {

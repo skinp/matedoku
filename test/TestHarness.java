@@ -2411,6 +2411,9 @@ public class TestHarness {
             GameState g=new GameState();g.n=7;g.state=new int[7][7];g.campaignMode=true;g.campaignLevel=42;
             GameState gb=GameState.decode(g.encode());
             if(gb==null||!gb.campaignMode||gb.campaignLevel!=42){System.out.println("FAIL gamestate v9");failures++;}
+            int[] att=new int[Campaign.TOTAL_LEVELS+1];att[5]=7;
+            if(Campaign.decodeInts(Campaign.encodeInts(att))[5]!=7){System.out.println("FAIL campaign attempts codec");failures++;}
+            if(Campaign.improveBestMs(0,90000)!=90000||Campaign.improveBestMs(90000,120000)!=90000||Campaign.improveBestMs(90000,60000)!=60000){System.out.println("FAIL campaign best improve-only");failures++;}
             System.out.println("campaign tests done");
         }
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

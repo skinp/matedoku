@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.44 (versionCode 45) — 2026-12-11
+
+Campaign replay: completed levels can be replayed anytime
+(game menu Replay level / Restart / swipe back). Best stars
+and best time per level are kept and only improve; attempts
+per level counted and shown; history rows labelled replay;
+personal-best records update only on a faster solve.
+
 ## 1.43 (versionCode 44) — 2026-12-11
 
 Campaign swipe: horizontal swipe on the info bar goes to

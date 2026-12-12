@@ -143,7 +143,7 @@ void persistPersonalBests() {
             host.personalBests.encode()).apply();
 }
 void persistEndlessRng(){host.prefs.edit().putLong("endlessMasterSeed",host.endlessRng.masterSeed).putLong("endlessNextIndex",host.endlessRng.nextIndex).putString("endlessSeen",host.endlessRng.encodeSeen()).apply();}
-void persistCampaign(){host.prefs.edit().putInt("campaignLevel",host.campaignLevel).putInt("campaignUnlocked",host.campaignUnlocked).putString("campaignStars",Campaign.encodeStars(host.campaignStars)).apply();}
+void persistCampaign(){host.prefs.edit().putInt("campaignLevel",host.campaignLevel).putInt("campaignUnlocked",host.campaignUnlocked).putString("campaignStars",Campaign.encodeStars(host.campaignStars)).putString("campaignAttempts",Campaign.encodeInts(host.campaignAttempts)).putString("campaignBestMs",Campaign.encodeInts(host.campaignBestMs)).apply();}
 void persistStats() {
     host.prefs.edit().putString("statsAgg", host.stats.encode()).apply();
 }

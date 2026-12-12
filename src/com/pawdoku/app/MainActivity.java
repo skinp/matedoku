@@ -124,7 +124,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     // Draft ghosts are capped concurrently by board size (v1.13,
     // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
     boolean dailyMode;
-    boolean campaignMode; int campaignLevel=1; int campaignUnlocked=1; int[] campaignStars=new int[Campaign.TOTAL_LEVELS+1];
+    boolean campaignMode; int campaignLevel=1; int campaignUnlocked=1; int[] campaignStars=new int[Campaign.TOTAL_LEVELS+1]; int[] campaignAttempts=new int[Campaign.TOTAL_LEVELS+1]; int[] campaignBestMs=new int[Campaign.TOTAL_LEVELS+1]; boolean campaignReplay;
     EndlessRng endlessRng; long endlessSeed; long endlessIndex;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
     int dailyAlgo;         // Puzzle.DAILY_ALGO_* the daily was dealt under
@@ -273,7 +273,7 @@ public class MainActivity extends Activity implements BoardView.Host {
                 AutoFinish.DEFAULT_ENABLED);
         if (!prefs.contains("endlessMasterSeed")) prefs.edit().putLong("endlessMasterSeed", new java.security.SecureRandom().nextLong()).apply();
         endlessRng = new EndlessRng(prefs.getLong("endlessMasterSeed",0), prefs.getLong("endlessNextIndex",0), prefs.getString("endlessSeen",""));
-        campaignLevel=Campaign.clampLevel(prefs.getInt("campaignLevel",1)); campaignUnlocked=Math.max(1,Math.min(Campaign.TOTAL_LEVELS,prefs.getInt("campaignUnlocked",1))); campaignStars=Campaign.decodeStars(prefs.getString("campaignStars",""));
+        campaignLevel=Campaign.clampLevel(prefs.getInt("campaignLevel",1)); campaignUnlocked=Math.max(1,Math.min(Campaign.TOTAL_LEVELS,prefs.getInt("campaignUnlocked",1))); campaignStars=Campaign.decodeStars(prefs.getString("campaignStars","")); campaignAttempts=Campaign.decodeInts(prefs.getString("campaignAttempts","")); campaignBestMs=Campaign.decodeInts(prefs.getString("campaignBestMs",""));
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         // Personal bests: load the grids, then backfill/heal
         // them from the history log (pre-v1.17 rows carry no Zen
