@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.53 (versionCode 54) — 2026-12-12
+
+- Portrait-only: MainActivity locked to portrait orientation;
+  the game no longer rotates to landscape.
+
 ## 1.52 (versionCode 53) — 2026-12-12
 
 - Zen mode is Endless-only: Daily and Campaign always use hearts,
