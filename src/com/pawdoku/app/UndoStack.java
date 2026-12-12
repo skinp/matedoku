@@ -13,7 +13,7 @@ import java.util.List;
  */
 public final class UndoStack {
 
-    public static final int CAP = 200;
+    public static final int CAP = GameConfig.UNDO_CAP;
 
     public static final class Entry {
         public final int[][] state;

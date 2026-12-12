@@ -148,7 +148,7 @@ public class MainActivity extends Activity implements BoardView.Host {
                 if (activityResumed && dialogDepth == 0 && !manualPaused)
                     timer.resume(now);
             }
-            timerHandler.postDelayed(this, 250);
+            timerHandler.postDelayed(this, GameConfig.TIMER_TICK_MS);
         }
     };
     Puzzle puzzle;
@@ -254,15 +254,15 @@ public class MainActivity extends Activity implements BoardView.Host {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("pawdoku", MODE_PRIVATE);
         level = prefs.getInt("level", 1);
-        zen = prefs.getBoolean("zen", false);
+        zen = prefs.getBoolean("zen", GameConfig.DEFAULT_ZEN);
         completed = prefs.getInt("completed", 0);
-        diffPref = prefs.getInt("diffPref", 0);
+        diffPref = prefs.getInt("diffPref", GameConfig.DEFAULT_DIFF_PREF);
         // Old values 1..3 meant Easy/Medium/Hard and keep that meaning in
         // the five-grade scale; anything out of range resets to Any.
         if (diffPref < 0 || diffPref > 6) diffPref = 0;
-        timerMode = prefs.getInt("timerMode", 0);
-        draftEnabled = prefs.getBoolean("draftEnabled", true);
-        doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", true);
+        timerMode = prefs.getInt("timerMode", GameConfig.DEFAULT_TIMER_MODE);
+        draftEnabled = prefs.getBoolean("draftEnabled", GameConfig.DEFAULT_DRAFT_ENABLED);
+        doubleTapDraftExit = prefs.getBoolean("doubleTapDraftExit", GameConfig.DEFAULT_DOUBLE_TAP_DRAFT_EXIT);
         keepScreenAwake = prefs.getBoolean(ScreenAwake.PREF_KEY,
                 ScreenAwake.DEFAULT_ENABLED);
         finishEnabled = prefs.getBoolean(AutoFinish.PREF_KEY,
@@ -579,7 +579,7 @@ public class MainActivity extends Activity implements BoardView.Host {
         if (dialogDepth == 0 && !manualPaused) timer.resume(System.currentTimeMillis());
         if (!timerRunning) {
             timerRunning = true;
-            timerHandler.postDelayed(timerTick, 250);
+            timerHandler.postDelayed(timerTick, GameConfig.TIMER_TICK_MS);
         }
     }
 

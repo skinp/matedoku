@@ -1686,6 +1686,23 @@ every src file that does not import `android.*`).
 | `Theme`, `Assets` | Frappé tokens/grade colours; Mate artwork loading |
 | Pure logic | `Puzzle`, `HintLadder`, `HintPolicy`, `Eliminations`, `AutoFinish`, `DraftLimit`, `DragStroke`, `UndoStack`, `AttemptTracker`, `GameTimer`, `GameState`, `Stats`, `PersonalBests`, `UiSpec`, `ScreenAwake` |
 
+### 16.2 Configuration (`GameConfig`, v1.27)
+
+All designer tunables live in one compile-time file,
+`GameConfig.java`, grouped by area: board sizes, grade
+thresholds, par table + timer defaults, daily ramp budgets/
+ranges, generation caps, hearts/hint budget/hint fade/draft
+caps, settings defaults, storage caps, UI sizing. Changing a
+value requires a rebuild (same as res/values XML; chosen over
+XML because the values are consumed by pure-Java logic classes
+the JVM harness tests without Android resources). Existing
+public constants (`Puzzle.parSeconds`, `HintPolicy.BUDGET`,
+`OverlayPolicy.HINT_FADE_MS`, `DraftLimit.limitForSize`, ...)
+delegate to `GameConfig`, so call sites keep their names.
+Not in GameConfig: enum-like codes (owning class), colours
+(`Theme.java` is the single palette), persisted-format keys/
+versions (migration, not tuning).
+
 State fields remain on the activity and are shared with the
 collaborators above (package-private); a future step could move
 them into an explicit `GameSession` object, but that is a

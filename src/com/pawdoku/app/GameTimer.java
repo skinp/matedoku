@@ -123,7 +123,7 @@ public class GameTimer {
     // entries joined by ';', insertion order kept, capped at
     // MAX_SAVED_STATES with the eldest evicted first.
 
-    public static final int MAX_SAVED_STATES = 20;
+    public static final int MAX_SAVED_STATES = GameConfig.MAX_SAVED_TIMER_STATES;
 
     /** Decode the persisted map; malformed entries are skipped. */
     public static java.util.Map<String, String> decodeStates(String saved) {

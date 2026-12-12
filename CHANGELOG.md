@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.27 (versionCode 28) — 2026-12-11
+
+Centralized tunables: new `GameConfig.java` is the single
+file for board sizes, par table, daily ramp budgets/ranges,
+generation caps, hearts, hint budget/fade, draft caps,
+settings defaults, storage caps and UI sizing. No behaviour
+change; existing constants delegate to it. Colours stay in
+`Theme.java`; enum-like codes stay with their classes.
+
 ## 1.26 (versionCode 27) — 2026-12-11
 
 Hint overlay fade 6 s → 15 s (owner feedback: 6 s too short to

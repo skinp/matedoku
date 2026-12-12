@@ -44,7 +44,7 @@ public final class AutoFinish {
     public static final String PREF_KEY = "finishItEnabled";
 
     /** Default for a fresh install / pre-v1.15 upgrade: on. */
-    public static final boolean DEFAULT_ENABLED = true;
+    public static final boolean DEFAULT_ENABLED = GameConfig.DEFAULT_FINISH_ENABLED;
 
     /**
      * Should the button show right now? Only when the setting is

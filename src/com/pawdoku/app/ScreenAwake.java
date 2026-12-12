@@ -25,7 +25,7 @@ public final class ScreenAwake {
     public static final String PREF_KEY = "keepScreenAwake";
 
     /** Default for a fresh install / pre-v1.14 upgrade: on. */
-    public static final boolean DEFAULT_ENABLED = true;
+    public static final boolean DEFAULT_ENABLED = GameConfig.DEFAULT_KEEP_SCREEN_AWAKE;
 
     /**
      * Should FLAG_KEEP_SCREEN_ON be set right now? Only while the

@@ -23,7 +23,7 @@ import java.util.List;
  */
 public class Stats {
 
-    public static final int LOG_CAP = 1000;
+    public static final int LOG_CAP = GameConfig.STATS_LOG_CAP;
 
     /**
      * SharedPreferences keys wiped by Reset stats. Deliberately excludes

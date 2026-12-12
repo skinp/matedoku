@@ -458,7 +458,7 @@ void updateStatus() {
                     : host.statsSheets.fmtTime(Math.max(0, host.timer.remainingMs))
                             + " left to par. Tap to pause or resume.");
     boolean low = !host.zen && host.puzzle != null && !host.manualPaused
-            && (host.timer.overtime || host.timer.remainingMs < 30000);
+            && (host.timer.overtime || host.timer.remainingMs < GameConfig.TIMER_LOW_MS);
     host.timerView.setTextColor(low ? 0xFFE78284 : INK); // Frappé red when low
 
     int grade = host.puzzle != null ? host.puzzle.grade() : 0;

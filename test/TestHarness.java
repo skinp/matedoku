@@ -14,6 +14,7 @@ import com.pawdoku.app.AutoFinish;
 import com.pawdoku.app.HintLadder;
 import com.pawdoku.app.PersonalBests;
 import com.pawdoku.app.OverlayPolicy;
+import com.pawdoku.app.GameConfig;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -2341,6 +2342,30 @@ public class TestHarness {
             Puzzle daily = Puzzle.forDaily(20261220, Puzzle.DAILY_ALGO_RAMP);
             if (daily.n != 7 || daily.grade() > Puzzle.GRADE_MASTER) { System.out.println("FAIL daily cap"); failures++; }
             System.out.println("10x10/extreme tests done");
+        }
+
+        // GameConfig centralization (v1.27): delegates agree,
+        // tables shaped/monotone, caps match shipped values.
+        {
+            if (GameConfig.PAR_SECONDS.length != 6
+                    || GameConfig.DRAFT_CAPS.length != 6
+                    || GameConfig.HEARTS_PER_ATTEMPT != 3
+                    || HintPolicy.BUDGET != GameConfig.HINT_BUDGET
+                    || OverlayPolicy.HINT_FADE_MS != GameConfig.HINT_FADE_MS
+                    || UndoStack.CAP != GameConfig.UNDO_CAP
+                    || Stats.LOG_CAP != GameConfig.STATS_LOG_CAP
+                    || Puzzle.sizeForLevel(1) != 5
+                    || Puzzle.sizeForLevel(20) != 5
+                    || Puzzle.sizeForLevel(21) != 6
+                    || Puzzle.sizeForLevel(100) != 9
+                    || Puzzle.sizeForLevel(101) != 10
+                    || Puzzle.sizeForLevel(9999) != 10
+                    || DraftLimit.limitForSize(5) != 1
+                    || DraftLimit.limitForSize(7) != 2
+                    || DraftLimit.limitForSize(10) != 3) {
+                System.out.println("FAIL gameconfig"); failures++;
+            }
+            System.out.println("gameconfig tests done");
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

@@ -42,8 +42,8 @@ package com.pawdoku.app;
 public final class UiSpec {
     private UiSpec() { }
 
-    public static final int MAX_BOARD_DP = 660;
-    public static final int MIN_TOUCH_DP = 48;
+    public static final int MAX_BOARD_DP = GameConfig.MAX_BOARD_DP;
+    public static final int MIN_TOUCH_DP = GameConfig.MIN_TOUCH_DP;
 
     public static final class Layout {
         public final int widthDp, heightDp;
