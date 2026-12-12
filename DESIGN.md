@@ -226,12 +226,24 @@ subject to the started-attempt rule (§11.1).
 
 ### 4.4 Campaign
 
-120 deterministic levels (v1.31): size bands of 20 (5x5 to 10x10),
-grade preference rising within/across bands, level numbers shown
-in Campaign only, solving unlocks next, stars per level
-(clean=3), retry same board, separate saved slot, stats tracked.
-Clearing stats wipes campaign progress/unlocked/stars. Menu mode
-selector: Daily / Endless / Campaign.
+200 deterministic levels (v1.32, expanded from 120): six size
+chapters — 5x5 levels 1-28, 6x6 29-58, 7x7 59-90, 8x8 91-124,
+9x9 125-160, 10x10 161-200 — target grade preference rising
+within/across chapters (Easy at level 1 to Extreme at the
+level-200 10x10 finale; a chapter may start one grade below the
+previous chapter's end because the size step is the difficulty
+step). Chapter counts and grade endpoints live in GameConfig
+(CAMPAIGN_CHAPTER_LEVELS / CAMPAIGN_GRADE_START / _END); each
+level's board is a pure function of its level number (own seed
+domain), so retries/relaunches deal the identical grid. Level
+numbers shown in Campaign only, solving unlocks next, stars per
+level (clean=3, 600 max, total shown in the game menu with
+previous/next/latest-unlocked navigation), retry same board,
+separate saved slot, stats tracked. Stars persist as one digit
+per level; a 120-digit string from v1.31 decodes with levels
+121-200 at zero, so progress carries over. Clearing stats wipes
+campaign progress/unlocked/stars. Menu mode selector:
+Daily / Endless / Campaign.
 
 ### 4.5 Zen
 

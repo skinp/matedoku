@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.32 (versionCode 33) — 2026-12-11
+
+Campaign expanded 120 → 200 levels: six size chapters
+(5x5 x28, 6x6 x30, 7x7 x32, 8x8 x34, 9x9 x36, 10x10 x40),
+target grade rising within/across chapters to an Extreme
+10x10 finale at level 200. Stars/unlock carry over from the
+120-level ladder; menu shows total stars (max 600) and a
+Latest unlocked jump. Chapter shape lives in GameConfig.
+
 ## 1.31 (versionCode 32) — 2026-12-11
 
 Campaign mode: 120 deterministic levels, small/easy to

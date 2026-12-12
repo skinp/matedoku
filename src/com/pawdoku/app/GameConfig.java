@@ -30,6 +30,23 @@ public final class GameConfig {
     /** Endless levels per size band (levels 1-20 = 5x5, ...). */
     public static final int LEVELS_PER_SIZE = 20;
 
+    // ---- campaign ---------------------------------------------------
+    /** Deterministic Campaign ladder length (v1.32). */
+    public static final int CAMPAIGN_TOTAL_LEVELS = 200;
+    // Chapters by board size 5x5..10x10. Counts sum to
+    // CAMPAIGN_TOTAL_LEVELS; later chapters are longer because
+    // the larger boards carry the late-campaign grind.
+    public static final int[] CAMPAIGN_CHAPTER_LEVELS =
+            {28, 30, 32, 34, 36, 40};
+    // Target grade preference at each chapter's first / last
+    // level (Easy=1 .. Extreme=6), interpolated within the
+    // chapter. A chapter may start one grade below the previous
+    // chapter's end: the size step up is the difficulty step.
+    public static final int[] CAMPAIGN_GRADE_START =
+            {1, 2, 3, 3, 4, 5};
+    public static final int[] CAMPAIGN_GRADE_END =
+            {2, 3, 4, 5, 5, 6};
+
     // ---- grades -----------------------------------------------------
     /** Contradiction stalls at/above this grade Extreme. */
     public static final int EXTREME_MIN_STALLS = 2;

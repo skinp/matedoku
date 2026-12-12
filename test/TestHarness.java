@@ -2388,13 +2388,24 @@ public class TestHarness {
             if(back==null||back.boardSeed!=123456789L||back.boardIndex!=77){System.out.println("FAIL gamestate v8");failures++;}
             System.out.println("endless rng tests done");
         }
-        { // Campaign v1.31
-            if(Campaign.sizeFor(1)!=5||Campaign.sizeFor(120)!=10||Campaign.gradePrefFor(1)!=1||Campaign.gradePrefFor(120)!=6){System.out.println("FAIL campaign ramp");failures++;}
+        { // Campaign v1.32: 200-level ladder
+            int chapterSum=0;for(int c:GameConfig.CAMPAIGN_CHAPTER_LEVELS)chapterSum+=c;
+            if(Campaign.TOTAL_LEVELS!=200||chapterSum!=200){System.out.println("FAIL campaign total");failures++;}
+            int[][] bounds={{1,5},{28,5},{29,6},{58,6},{59,7},{90,7},{91,8},{124,8},{125,9},{160,9},{161,10},{200,10}};
+            for(int[] bd:bounds)if(Campaign.sizeFor(bd[0])!=bd[1]){System.out.println("FAIL campaign size "+bd[0]);failures++;}
+            if(Campaign.gradePrefFor(1)!=1||Campaign.gradePrefFor(200)!=6){System.out.println("FAIL campaign grade ends");failures++;}
+            for(int l=2;l<=200;l++)if(Campaign.chapterFor(l)==Campaign.chapterFor(l-1)&&Campaign.gradePrefFor(l)<Campaign.gradePrefFor(l-1)){System.out.println("FAIL campaign grade dip "+l);failures++;}
             Puzzle a=Campaign.boardFor(41),b=Campaign.boardFor(41);
             if(a.boardHash()!=b.boardHash()){System.out.println("FAIL campaign deterministic");failures++;}
-            int[] st=new int[Campaign.TOTAL_LEVELS+1];st[3]=3;st[120]=1;
+            Puzzle fin=Campaign.boardFor(200);
+            if(fin.n!=10||fin.grade()!=Puzzle.GRADE_EXTREME){System.out.println("FAIL campaign finale n="+fin.n+" grade="+fin.grade());failures++;}
+            int[] st=new int[Campaign.TOTAL_LEVELS+1];st[3]=3;st[120]=1;st[200]=2;
             int[] back=Campaign.decodeStars(Campaign.encodeStars(st));
-            if(back[3]!=3||back[120]!=1||Campaign.starsFor(true,0,0)!=3){System.out.println("FAIL campaign stars");failures++;}
+            if(back[3]!=3||back[120]!=1||back[200]!=2||Campaign.totalStars(back)!=6||Campaign.starsFor(true,0,0)!=3){System.out.println("FAIL campaign stars");failures++;}
+            // v1.31 120-digit star string carries over, new levels zero.
+            StringBuilder old=new StringBuilder();for(int i=0;i<120;i++)old.append(i==2?'3':'0');
+            int[] migrated=Campaign.decodeStars(old.toString());
+            if(migrated[3]!=3||migrated[121]!=0||migrated[200]!=0){System.out.println("FAIL campaign stars migration");failures++;}
             GameState g=new GameState();g.n=7;g.state=new int[7][7];g.campaignMode=true;g.campaignLevel=42;
             GameState gb=GameState.decode(g.encode());
             if(gb==null||!gb.campaignMode||gb.campaignLevel!=42){System.out.println("FAIL gamestate v9");failures++;}
