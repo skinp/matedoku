@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.26 (versionCode 27) — 2026-12-11
+
+Hint overlay fade 6 s → 15 s (owner feedback: 6 s too short to
+study a deduction; board-tap dismissal remains the primary exit,
+timer is a backstop). Matches the web build. No other change.
+
 ## 1.25 (versionCode 26) — 2026-12-11
 
 Hint ladder clarity (owner-confirmed design, every technique).

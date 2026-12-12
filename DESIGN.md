@@ -7,7 +7,7 @@ other document disagree, this document wins; fix the other document.
 **Audience:** Anyone implementing Matedoku on a new platform — in
 particular the iOS app, which must be buildable from this file alone,
 without reading the Android or web source.
-**Reference implementation:** Android, **v1.25** (versionCode 26) in
+**Reference implementation:** Android, **v1.26** (versionCode 27) in
 this repo's `src/` tree — including personal bests (v1.17, §11.3),
 the daily grade ramp / draft double-tap exit-only (v1.18, §§4.2, 6.3,
 13.3), the started-attempt abandonment rule (v1.19, §11.4), and staged
@@ -373,7 +373,9 @@ Hints are a **ladder**, not a one-tap reveal, on their own budget,
   still current); undo clears visuals but never refunds the credit.
 - **Hints never cost hearts** and can never fail or restart the board.
 - **Hint highlight is a transient overlay, never permanent**
-  (v1.23): it auto-fades after ~6 s, dismisses on the next board
+  (v1.23; fade lengthened v1.26): it auto-fades after ~15 s
+  (6 s proved too short to study a deduction; board-tap dismissal
+  is the primary exit, the timer is only a backstop), dismisses on the next board
   interaction (tap/drag/draft toggle) without consuming that
   action, and the banner carries a "✕ tap to dismiss" affordance —
   one tap on the banner clears hint **and** draft overlays

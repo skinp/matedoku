@@ -2279,7 +2279,7 @@ public class TestHarness {
 
         // Overlay policy (v1.23 transient hint/draft)
         {
-            if (OverlayPolicy.HINT_FADE_MS != 6000) { System.out.println("FAIL overlay fade"); failures++; }
+            if (OverlayPolicy.HINT_FADE_MS != 15000) { System.out.println("FAIL overlay fade"); failures++; }
             if (!OverlayPolicy.dismissHintOnBoardInteraction(true)
                     || OverlayPolicy.dismissHintOnBoardInteraction(false)) { System.out.println("FAIL overlay dismiss"); failures++; }
             if (!OverlayPolicy.clearHintOnEnterDraft(true)

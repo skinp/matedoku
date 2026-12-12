@@ -13,8 +13,13 @@ package com.pawdoku.app;
 public final class OverlayPolicy {
     private OverlayPolicy() { }
 
-    /** Hint highlight/banner auto-dismiss delay. */
-    public static final long HINT_FADE_MS = 6000;
+    /**
+     * Hint highlight/banner auto-dismiss delay. 15 s (v1.26, owner
+     * feedback: 6 s is too short to study a deduction; board-tap
+     * dismissal is the primary exit, this is only a backstop).
+     * Matches the web build.
+     */
+    public static final long HINT_FADE_MS = 15000;
 
     /** Board tap/drag/draft-toggle dismisses a visible hint. */
     public static boolean dismissHintOnBoardInteraction(boolean hintVisible) {
