@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40 (versionCode 41) — 2026-12-11
+
+Android Auto Backup rules: pawdoku SharedPreferences
+included in cloud backup and device transfer, so a
+reinstall on the same Google account can restore progress.
+
 ## 1.39 (versionCode 40) — 2026-12-11
 
 Stable debug signing: build.sh prefers the pinned
