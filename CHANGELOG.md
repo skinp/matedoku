@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.37 (versionCode 38) — 2026-12-11
+
+Game pill chevron spacing fixed: width budget covers the
+real text start plus a 12dp gap before the chevron, and
+the top-bar game button is wider so the pill is not
+capped. "Campaign" no longer touches the chevron.
+
 ## 1.36 (versionCode 37) — 2026-12-11
 
 Game selector: Daily left, Campaign centre, Endless as

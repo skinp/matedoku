@@ -261,7 +261,7 @@ LinearLayout makeTopBar() {
     host.gameButton = iconButton(IconView.GAME, "Game menu",
             v -> host.showGameSheet());
     host.gameButton.setLayoutParams(new LinearLayout.LayoutParams(
-            host.dp(Math.round(126 * host.layout.unit)),
+            host.dp(Math.round(152 * host.layout.unit)),
             host.dp(host.layout.iconButtonDp)));
     top.addView(host.gameButton);
     View spacer = new View(host);

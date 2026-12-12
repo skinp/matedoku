@@ -66,13 +66,17 @@ class IconView extends View {
             case GAME: { // pill: blocks + mode text + chevron
                 // Pill sizes to its text (v1.35): fixed width let
                 // "Campaign" collide with the chevron and spill
-                // the level digit outside the pill.
+                // the level digit outside the pill. v1.37: the
+                // width budget must cover the real text start
+                // (30dp) plus a clear gap before the chevron —
+                // the old 24+26 budget left only ~6dp and the
+                // view-width cap ate even that on device.
                 String mode = modeText != null ? modeText : "Daily";
                 paint.setTextSize(sdp(13));
                 paint.setTypeface(Typeface.DEFAULT_BOLD);
                 float textW = paint.measureText(mode);
                 float pillW = Math.min(w - sdp(4),
-                        sdp(24) + textW + sdp(26));
+                        sdp(30) + textW + sdp(12) + sdp(14));
                 float pillL = sdp(2), pillR = pillL + pillW;
                 paint.setStyle(Paint.Style.STROKE);
                 canvas.drawRoundRect(new RectF(pillL, cy - sdp(15),
