@@ -521,9 +521,9 @@ void updateStatus() {
     host.sizeView.setContentDescription(size + " by " + size + " grid"
             + (host.campaignMode ? ", Campaign level " + host.campaignLevel
                     + " of " + Campaign.TOTAL_LEVELS : ""));
-    int streak = host.effectiveDailyStreak(); // streak is Daily-only
+    int streak = host.modeStreak();
     host.streakView.setText(String.valueOf(streak));
-    String streakDesc = "Daily streak " + streak;
+    String streakDesc = ModeStreaks.label(host.dailyMode,host.campaignMode) + " " + streak;
     host.streakView.setContentDescription(streakDesc);
     if (host.streakBox != null) host.streakBox.setContentDescription(streakDesc);
     if (host.gameButton != null) {

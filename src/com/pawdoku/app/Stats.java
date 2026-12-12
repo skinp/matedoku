@@ -16,8 +16,9 @@ import java.util.List;
  *    (mistakes only differ from hearts lost in Zen mode).
  *    Autofinish (v1.15 "Finish it") does not affect clean
  *    (v1.21 owner decision): it only places forced Mates.
- *  - streaks are Daily-only (dailyStreak prefs, not aggregates);
- *    Endless is stat-free and tracks no streak.
+ *  - streaks per mode independent: Daily consecutive days,
+ *    Campaign/Endless any solve +1, abandon/restart after
+ *    first Mate breaks that mode only.
  *  - solve rate: solved / all recorded attempts in the bucket.
  *  - time-vs-par: mean of timeMs/parMs over solved attempts.
  */
@@ -34,7 +35,9 @@ public class Stats {
      */
     public static final String[] RESET_PREF_KEYS = {
             "statsAgg", "statsLog", "completed", PersonalBests.PREF_KEY,
-            "dailyStreak", "dailyBestStreak", "lastDailyDone"
+            "dailyStreak", "dailyBestStreak", "lastDailyDone",
+            ModeStreaks.CAMPAIGN, ModeStreaks.CAMPAIGN_BEST,
+            ModeStreaks.ENDLESS, ModeStreaks.ENDLESS_BEST
     };
 
     public static final int RESULT_SOLVED = 0;

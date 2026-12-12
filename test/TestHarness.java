@@ -1,3 +1,4 @@
+import com.pawdoku.app.ModeStreaks;
 import com.pawdoku.app.Puzzle;
 import com.pawdoku.app.Stats;
 import com.pawdoku.app.GameTimer;
@@ -1472,6 +1473,10 @@ public class TestHarness {
                     || GameState.nextDailyStreak(6, today, today, yesterday) != 6) {
                 System.out.println("FAIL daily streak rules"); failures++;
             }
+            if (ModeStreaks.afterSolve(0)!=1||ModeStreaks.afterSolve(4)!=5
+                    ||ModeStreaks.afterBreak(4,true)!=0||ModeStreaks.afterBreak(4,false)!=4
+                    ||!"Campaign streak".equals(ModeStreaks.label(false,true))) {
+                System.out.println("FAIL per-mode streak rules"); failures++; }
             // Daily manual restart unavailable; Endless allowed.
             // (Heart-exhaustion internal restart keeps existing
             // behaviour: recorded restarted, hearts refilled,

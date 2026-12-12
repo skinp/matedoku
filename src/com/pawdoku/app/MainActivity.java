@@ -228,6 +228,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     String draftCountLabel() { return controller.draftCountLabel(); }
     boolean hasDrafts() { return controller.hasDrafts(); }
     int effectiveDailyStreak() { return controller.effectiveDailyStreak(); }
+    int modeStreak(){return controller.modeStreak();} int modeBestStreak(){return controller.modeBestStreak();}
     static int todayInt() { return GameController.todayInt(); }
     static int dateInt(java.util.Calendar cal) { return GameController.dateInt(cal); }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.46 (versionCode 47) — 2026-12-11
+
+Per-mode independent streaks: Daily consecutive days, Campaign/Endless any solve +1 (replay counts), abandon/restart after first Mate breaks that mode only. Flame shows current mode streak labelled; stats cards for each. Fixed Endless win touching Daily streak.
+
 ## 1.45 (versionCode 46) — 2026-12-11
 
 Flame streak sanitize: stored dailyStreak is bounded by the

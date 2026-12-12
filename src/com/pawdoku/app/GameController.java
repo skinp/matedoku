@@ -215,6 +215,10 @@ static int dateInt(java.util.Calendar cal) {
 static int todayInt() {
     return dateInt(java.util.Calendar.getInstance());
 }
+int modeStreak(){ return host.dailyMode?effectiveDailyStreak():host.prefs.getInt(host.campaignMode?ModeStreaks.CAMPAIGN:ModeStreaks.ENDLESS,0); }
+int modeBestStreak(){ return host.prefs.getInt(host.dailyMode?"dailyBestStreak":host.campaignMode?ModeStreaks.CAMPAIGN_BEST:ModeStreaks.ENDLESS_BEST,0); }
+void bumpModeStreak(){ if(host.dailyMode)return; String k=host.campaignMode?ModeStreaks.CAMPAIGN:ModeStreaks.ENDLESS,b=host.campaignMode?ModeStreaks.CAMPAIGN_BEST:ModeStreaks.ENDLESS_BEST; int v=ModeStreaks.afterSolve(host.prefs.getInt(k,0)); host.prefs.edit().putInt(k,v).putInt(b,Math.max(v,host.prefs.getInt(b,0))).apply(); }
+void breakModeStreak(){ if(host.dailyMode||!host.attempt.matePlaced)return; String k=host.campaignMode?ModeStreaks.CAMPAIGN:ModeStreaks.ENDLESS; host.prefs.edit().putInt(k,ModeStreaks.afterBreak(host.prefs.getInt(k,0),true)).apply(); }
 int effectiveDailyStreak() {
     java.util.List<Integer> solved = new java.util.ArrayList<>();
     for (Stats.Record r : Stats.parseLog(
@@ -729,8 +733,8 @@ void win() {
     if (host.campaignMode) { int stars=Campaign.starsFor(host.attempt.isClean(),host.attempt.hints,host.attempt.heartsLost);
         host.campaignStars[host.campaignLevel]=Math.max(host.campaignStars[host.campaignLevel],stars); host.campaignBestMs[host.campaignLevel]=Campaign.improveBestMs(host.campaignBestMs[host.campaignLevel],host.timer.elapsedMs);
         host.campaignUnlocked=Math.max(host.campaignUnlocked,Math.min(Campaign.TOTAL_LEVELS,host.campaignLevel+1));
-        host.completed++; host.store.persistCampaign(); }
-    else if (host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
+        host.completed++; host.store.persistCampaign(); bumpModeStreak(); }
+    else if (host.dailyMode && host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
         int streak = GameState.nextDailyStreak(
                 effectiveDailyStreak(),
                 host.prefs.getInt("lastDailyDone", 0),
@@ -741,6 +745,7 @@ void win() {
                         host.prefs.getInt("dailyBestStreak", 0)))
                 .apply();
     }
+    if(!host.dailyMode && !host.campaignMode) bumpModeStreak();
     host.save();
     recordAttempt(Stats.RESULT_SOLVED);
     host.persistGameState(); // solved host.board + daily lock survive relaunch
@@ -753,6 +758,7 @@ void resetAttempt() {
     host.recordOutcome = null; // no record judged for this host.board yet
 }
 void recordAttempt(int result) {
+    if(result==Stats.RESULT_ABANDONED||result==Stats.RESULT_RESTARTED) breakModeStreak();
     if (!host.dailyMode && !host.campaignMode) { host.attempt.recorded = true; return; } // Endless stat-free
     if (host.puzzle == null || !host.attempt.shouldRecord(result, host.timer.elapsedMs))
         return;

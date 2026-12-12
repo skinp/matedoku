@@ -628,9 +628,10 @@ void showHelp() {
             + "Daily grades ramp through the week: gentler "
             + "Mon\u2013Tue, harder Wed\u2013Fri (Expert at most), "
             + "Master only on Sat\u2013Sun, Sunday hardest.");
-    infoRow(col, IconView.FLAME, "Daily streak",
-            "Flame by the board: consecutive days solving the "
-            + "Daily. Endless tracks no stats or streak.");
+    infoRow(col, IconView.FLAME, "Streaks",
+            "Flame shows current mode streak: Daily consecutive "
+            + "days; Campaign and Endless any solve +1. Abandon "
+            + "or restart after first Mate breaks that mode only.");
 
     col.addView(sectionLabel("RECORDS"));
     infoRow(col, IconView.STATS, "Personal bests",

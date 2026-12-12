@@ -111,7 +111,7 @@ stored grid whenever needed, so they can never drift out of sync.
 | Grade | weekday ramp, Master weekends only (§4.2) | whatever generates, or generate-and-test toward a preference (§4.3) |
 | Restart | **no manual restart, ever** | manual Restart available |
 | Once solved | **locks for the rest of the local day** | Next puzzle deals the next board |
-| Streak | daily streak (flame) | none (flame still shows daily streak) |
+| Streak | per-mode independent (flame = current mode) | Campaign/Endless any solve +1 |
 | Records | shares the size×grade grids with Campaign (§11.3) | none (stat-free) |
 
 **Zen** is a modifier, not a board type (§4.4). It can be toggled in
@@ -301,7 +301,7 @@ Zen is a modifier toggled in Settings (default **off**). In Zen:
   increments the board's restart count, and clears drafts.
 - Restarting after strikes does **not** break the daily streak: it
   counts solving on the day regardless of attempts. Streaks are
-  Daily-only; Endless tracks no stats or streak (§11.4).
+  Per-mode independent streaks (v1.46).
 - **Undo does not refund a spent heart.** Undo snapshots carry hearts,
   but every snapshot's hearts are capped at the current total when a
   heart is spent, so undoing an earlier move can restore the board
@@ -839,7 +839,7 @@ rather than squeeze (§10.6).
 - **Flame:** Lucide flame outline + number, ink like other icons, at
   the far right of the info bar. No "Streak" word (it reads like
   "strikes" next to hearts); screen readers announce "Daily streak N"
-  in every mode (streak is Daily-only).
+  showing current mode streak, labelled.
 - **Logo:** coloured irregular region blocks in a **3×3 block motif**
   with a tiny Mate on the centre block, "Matedoku" under/beside it —
   not an avatar-only logo. Exact block map (region-colour indices):
@@ -1053,7 +1053,7 @@ Daily↔Endless mode switch (the attempt is paused and restored,
   solved time, and **time-vs-par** (mean of time/par over solved
   attempts with par > 0; 1.00× = exactly par). Derived: solve rate =
   solved/attempts, clean rate = clean/solved, average solve time.
-- **Streak is Daily-only** (v1.42): consecutive days solving the
+- **Streaks per mode** (v1.46): Daily consecutive days; Campaign/Endless any solve +1, abandon/restart after first Mate breaks that mode. Daily: consecutive days solving the
   Daily, shown by the flame in every mode. The legacy endless solve
   streak was removed from aggregates/stats; its two encode fields
   remain 0 placeholders so old saves decode. Endless is stat-free:

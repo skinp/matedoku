@@ -172,7 +172,7 @@ void showCompletion() {
             "par " + fmtTime(par)));
 
     // headline cards: host.hearts / hints / streak / solved total
-    int streak = host.effectiveDailyStreak(); // streak is Daily-only
+    int streak = host.modeStreak();
     statCardRow(col,
             statCard(IconView.HEART, 0xFFE78284,
                     host.zen ? "\u221E" : host.hearts + "/3", "HEARTS LEFT",
@@ -187,8 +187,8 @@ void showCompletion() {
     statCardRow(col,
             statCard(IconView.FLAME, 0xFFEF9F76,
                     String.valueOf(streak),
-                    "DAILY STREAK",
-                    "best " + host.prefs.getInt("dailyBestStreak", 0)),
+                    ModeStreaks.label(host.dailyMode,host.campaignMode).toUpperCase(),
+                    "best " + host.modeBestStreak()),
             statCard(IconView.STATS, 0,
                     String.valueOf(host.stats.totalSolved()),
                     "SOLVED TOTAL",
@@ -702,6 +702,15 @@ void showStats() {
                             + (3 * Campaign.TOTAL_LEVELS),
                     "CAMPAIGN STARS",
                     "unlocked to level " + host.campaignUnlocked));
+    statCardRow(col,
+            statCard(IconView.FLAME, 0xFFEF9F76,
+                    String.valueOf(host.prefs.getInt(ModeStreaks.CAMPAIGN,0)),
+                    "CAMPAIGN STREAK",
+                    "best " + host.prefs.getInt(ModeStreaks.CAMPAIGN_BEST,0)),
+            statCard(IconView.FLAME, 0xFFEF9F76,
+                    String.valueOf(host.prefs.getInt(ModeStreaks.ENDLESS,0)),
+                    "ENDLESS STREAK",
+                    "best " + host.prefs.getInt(ModeStreaks.ENDLESS_BEST,0)));
     statCardRow(col,
             statCard(IconView.TARGET, TEAL,
                     o.attempts == 0 ? "\u2014"
