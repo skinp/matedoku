@@ -23,7 +23,7 @@ public final class HintPolicy {
     private HintPolicy() { }
 
     /** Hint ladders per board attempt (Zen: unlimited). */
-    public static final int BUDGET = 3;
+    public static final int BUDGET = GameConfig.HINT_BUDGET;
 
     public static final int NO_TARGET = 0;        // every Mate placed
     public static final int ALREADY_REVEALED = 1; // step 3 showing, free

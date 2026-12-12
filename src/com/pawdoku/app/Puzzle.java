@@ -37,7 +37,7 @@ public final class Puzzle {
     public static final int GRADE_EASY = 1, GRADE_MEDIUM = 2, GRADE_HARD = 3,
             GRADE_EXPERT = 4, GRADE_MASTER = 5, GRADE_EXTREME = 6;
     /** Contradiction stalls at/above this grade Extreme. */
-    public static final int EXTREME_MIN_STALLS = 2;
+    public static final int EXTREME_MIN_STALLS = GameConfig.EXTREME_MIN_STALLS;
     private int grade = 0;          // cached, 0 = not graded yet
     public int gradeGuesses;        // contradiction stalls (Master only)
     public int gradeTier2Elims;     // cells eliminated by pointing/locking
@@ -295,12 +295,8 @@ public final class Puzzle {
     }
 
     public static int sizeForLevel(int level) {
-        if (level <= 20) return 5;
-        if (level <= 40) return 6;
-        if (level <= 60) return 7;
-        if (level <= 80) return 8;
-        if (level <= 100) return 9;
-        return 10;
+        int band = Math.max(0, (level - 1) / GameConfig.LEVELS_PER_SIZE);
+        return Math.min(GameConfig.MAX_SIZE, GameConfig.MIN_SIZE + band);
     }
 
     /** Deterministic per level: retrying a level gives the same board. */
@@ -332,11 +328,13 @@ public final class Puzzle {
         // Extreme (>=2 stalls) measured v1.24: ~1% at 5x5 rising
         // to ~18% at 10x10, but 10x10 generation is ~0.8s/board,
         // so its cap is small; closest grade wins on cap.
-        final int CAP = pref == GRADE_EASY ? 150
-                : pref == GRADE_MEDIUM ? 80
-                : pref == GRADE_HARD ? 100
-                : pref == GRADE_EXTREME ? (n >= 10 ? 16 : n >= 9 ? 24 : 80)
-                : 40;
+        final int CAP = pref == GRADE_EASY ? GameConfig.GEN_CAP_EASY
+                : pref == GRADE_MEDIUM ? GameConfig.GEN_CAP_MEDIUM
+                : pref == GRADE_HARD ? GameConfig.GEN_CAP_HARD
+                : pref == GRADE_EXTREME ? (n >= 10 ? GameConfig.GEN_CAP_EXTREME_10
+                        : n >= 9 ? GameConfig.GEN_CAP_EXTREME_9
+                        : GameConfig.GEN_CAP_EXTREME_SMALL)
+                : GameConfig.GEN_CAP_DEFAULT;
         Puzzle best = null;
         int bestDist = Integer.MAX_VALUE;
         for (int attempt = 0; attempt < CAP; attempt++) {
@@ -350,23 +348,13 @@ public final class Puzzle {
         return best; // closest match; cap keeps worst case bounded
     }
 
-    // Par spec: seconds, rows n=5..10, cols
-    // Easy/Medium/Hard/Expert/Master/Extreme (v1.24 extends the
-    // v1.4 table); monotone in both size and grade.
-    private static final int[][] PAR_SECONDS = {
-            {90, 105, 120, 150, 180, 225},
-            {120, 150, 180, 225, 270, 330},
-            {180, 225, 270, 330, 405, 495},
-            {240, 300, 375, 465, 570, 690},
-            {300, 390, 480, 600, 825, 990},
-            {375, 480, 600, 750, 990, 1200},
-    };
+    // Par table lives in GameConfig.PAR_SECONDS.
 
     /** Par time in seconds for a board of this size and grade. */
     public static int parSeconds(int n, int grade) {
-        int i = Math.max(0, Math.min(5, n - 5));
+        int i = Math.max(0, Math.min(GameConfig.MAX_SIZE - GameConfig.MIN_SIZE, n - GameConfig.MIN_SIZE));
         int j = Math.max(0, Math.min(5, grade - 1));
-        return PAR_SECONDS[i][j];
+        return GameConfig.PAR_SECONDS[i][j];
     }
 
     // ---- daily board (7x7, deterministic per local date) --------
@@ -425,20 +413,17 @@ public final class Puzzle {
     /** First date (YYYYMMDD) dealt with the grade ramp. A
      *  Monday, so the first ramp week runs Mon..Sun intact;
      *  earlier dates keep their legacy boards exactly. */
-    public static final int DAILY_RAMP_START = 20261214;
+    public static final int DAILY_RAMP_START = GameConfig.DAILY_RAMP_START;
     public static final int DAILY_ALGO_LEGACY = 0;
     public static final int DAILY_ALGO_RAMP = 1;
     /** Generate-and-test attempt budgets (see spec above). */
-    public static final int DAILY_PHASE_A_ATTEMPTS = 120;
-    public static final int DAILY_PHASE_B_ATTEMPTS = 240;
-    public static final int DAILY_MAX_ATTEMPTS = 600;
+    public static final int DAILY_PHASE_A_ATTEMPTS = GameConfig.DAILY_PHASE_A_ATTEMPTS;
+    public static final int DAILY_PHASE_B_ATTEMPTS = GameConfig.DAILY_PHASE_B_ATTEMPTS;
+    public static final int DAILY_MAX_ATTEMPTS = GameConfig.DAILY_MAX_ATTEMPTS;
 
-    // Target / widened grade ranges by weekday, index Mon=1..Sun=7
-    // (index 0 unused): {minGrade, maxGrade}.
-    private static final int[][] DAILY_TARGET = {
-            null, {1, 2}, {1, 3}, {2, 4}, {3, 4}, {4, 4}, {4, 5}, {5, 5}};
-    private static final int[][] DAILY_WIDENED = {
-            null, {1, 3}, {1, 4}, {1, 4}, {2, 4}, {3, 4}, {3, 5}, {4, 5}};
+    // Target/widened ranges live in GameConfig.
+    private static final int[][] DAILY_TARGET = GameConfig.DAILY_TARGET;
+    private static final int[][] DAILY_WIDENED = GameConfig.DAILY_WIDENED;
 
     private static long splitmix64(long x) {
         long z = x + 0x9E3779B97F4A7C15L;

@@ -96,7 +96,7 @@ void dealFresh(Puzzle p) {
     host.state = new int[p.n][p.n];
     if (!host.dailyMode) host.restoreDrafts(); // legacy endless drafts
     DraftLimit.trimExcess(host.state); // v1.13 size cap on legacy ghosts
-    host.hearts = 3;
+    host.hearts = GameConfig.HEARTS_PER_ATTEMPT;
     host.catsPlaced = 0;
     host.boardSolved = false;
     host.resetTimer();
@@ -112,7 +112,7 @@ void dealLockedDaily(Puzzle p) {
     for (int r = 0; r < p.n; r++)
         host.state[r][p.solutionCol[r]] = Eliminations.MATE;
     host.catsPlaced = p.n;
-    host.hearts = 3;
+    host.hearts = GameConfig.HEARTS_PER_ATTEMPT;
     host.draftMode = false;
     host.manualPaused = false;
     host.boardDone = true;
@@ -287,7 +287,7 @@ void restart() {
     pushUndo();
     host.store.saveDraftsCleared();
     host.state = new int[host.puzzle.n][host.puzzle.n];
-    host.hearts = 3;
+    host.hearts = GameConfig.HEARTS_PER_ATTEMPT;
     host.catsPlaced = 0;
     host.clearHintLadder(); // new host.attempt, hint budget refilled
     host.resetTimer();

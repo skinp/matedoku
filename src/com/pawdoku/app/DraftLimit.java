@@ -32,9 +32,9 @@ public final class DraftLimit {
 
     /** Concurrent ghost cap for an n x n board. */
     public static int limitForSize(int n) {
-        if (n <= 5) return 1;
-        if (n <= 7) return 2;
-        return 3;
+        int i = Math.max(0, Math.min(GameConfig.DRAFT_CAPS.length - 1,
+                n - GameConfig.MIN_SIZE));
+        return GameConfig.DRAFT_CAPS[i];
     }
 
     /** Live ghost Mates on the board. */
