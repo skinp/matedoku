@@ -2414,6 +2414,9 @@ public class TestHarness {
             int[] att=new int[Campaign.TOTAL_LEVELS+1];att[5]=7;
             if(Campaign.decodeInts(Campaign.encodeInts(att))[5]!=7){System.out.println("FAIL campaign attempts codec");failures++;}
             if(Campaign.improveBestMs(0,90000)!=90000||Campaign.improveBestMs(90000,120000)!=90000||Campaign.improveBestMs(90000,60000)!=60000){System.out.println("FAIL campaign best improve-only");failures++;}
+            if(GameState.sanitizedDailyStreak(20,20261211,20261211,20261210,java.util.Arrays.asList(20261211))!=1){System.out.println("FAIL streak sanitize legacy20");failures++;}
+            if(GameState.sanitizedDailyStreak(3,20261211,20261211,20261210,java.util.Arrays.asList(20261209,20261210,20261211))!=3){System.out.println("FAIL streak sanitize real3");failures++;}
+            if(GameState.sanitizedDailyStreak(5,20261201,20261211,20261210,java.util.Arrays.asList(20261201))!=0){System.out.println("FAIL streak sanitize stale");failures++;}
             System.out.println("campaign tests done");
         }
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

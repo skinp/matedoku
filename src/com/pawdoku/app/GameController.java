@@ -216,10 +216,23 @@ static int todayInt() {
     return dateInt(java.util.Calendar.getInstance());
 }
 int effectiveDailyStreak() {
-    return GameState.effectiveDailyStreak(
-            host.prefs.getInt("dailyStreak", 0),
+    java.util.List<Integer> solved = new java.util.ArrayList<>();
+    for (Stats.Record r : Stats.parseLog(
+            host.prefs.getString("statsLog", ""))) {
+        if ("daily".equals(r.mode) && r.result == Stats.RESULT_SOLVED)
+            solved.add(r.level); // daily level field = dateInt
+    }
+    int stored = host.prefs.getInt("dailyStreak", 0);
+    int clean = GameState.sanitizedDailyStreak(stored,
             host.prefs.getInt("lastDailyDone", 0),
-            todayInt(), yesterdayInt());
+            todayInt(), yesterdayInt(), solved);
+    if (clean != stored) { // impossible legacy value: reset it
+        host.prefs.edit().putInt("dailyStreak", clean)
+                .putInt("dailyBestStreak", Math.min(clean,
+                        host.prefs.getInt("dailyBestStreak", 0)))
+                .apply();
+    }
+    return clean;
 }
 static int yesterdayInt() {
     java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -719,7 +732,7 @@ void win() {
         host.completed++; host.store.persistCampaign(); }
     else if (host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
         int streak = GameState.nextDailyStreak(
-                host.prefs.getInt("dailyStreak", 0),
+                effectiveDailyStreak(),
                 host.prefs.getInt("lastDailyDone", 0),
                 host.dailyDateInt, yesterdayInt());
         host.prefs.edit().putInt("lastDailyDone", host.dailyDateInt)

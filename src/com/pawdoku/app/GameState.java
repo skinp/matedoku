@@ -108,6 +108,36 @@ public final class GameState {
                 ? storedStreak : 0;
     }
 
+    /**
+     * Sanitize a stored streak against actual Daily solve dates
+     * (v1.45): a legacy aggregate once seeded dailyStreak=20 on a
+     * game built today. The flame may never exceed the real
+     * consecutive run ending today/yesterday in solve history;
+     * with no history, a today/yesterday solve is worth 1.
+     */
+    public static int sanitizedDailyStreak(int storedStreak,
+            int lastDailyDone, int todayInt, int yesterdayInt,
+            java.util.Collection<Integer> solvedDateInts) {
+        if (lastDailyDone != todayInt && lastDailyDone != yesterdayInt)
+            return 0;
+        java.util.Set<Integer> days = new java.util.HashSet<>();
+        if (solvedDateInts != null) days.addAll(solvedDateInts);
+        days.add(lastDailyDone);
+        int run = 0;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.set(lastDailyDone / 10000, lastDailyDone / 100 % 100 - 1,
+                lastDailyDone % 100);
+        while (true) {
+            int d = cal.get(java.util.Calendar.YEAR) * 10000
+                    + (cal.get(java.util.Calendar.MONTH) + 1) * 100
+                    + cal.get(java.util.Calendar.DAY_OF_MONTH);
+            if (!days.contains(d)) break;
+            run++;
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        }
+        return Math.min(Math.max(0, storedStreak), Math.max(1, run));
+    }
+
     /** Streak after solving today (includes today). */
     public static int nextDailyStreak(int storedStreak, int lastDailyDone,
                                       int todayInt, int yesterdayInt) {

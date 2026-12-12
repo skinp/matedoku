@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.45 (versionCode 46) — 2026-12-11
+
+Flame streak sanitize: stored dailyStreak is bounded by the
+actual consecutive Daily solve run in history (legacy
+aggregate seeded an impossible 20); impossible values reset
+in prefs, best streak bounded likewise. Flame is Daily-only.
+
 ## 1.44 (versionCode 45) — 2026-12-11
 
 Campaign replay: completed levels can be replayed anytime
