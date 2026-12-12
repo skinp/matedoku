@@ -166,9 +166,14 @@ export ANDROID_HOME=/path/to/android-sdk
 ./build.sh release    # release build -> build/matedoku-release.apk
 ```
 
-The debug build signs with `$MATEDOKU_DEBUG_KEYSTORE`, defaulting to
+The debug build signs with `$MATEDOKU_DEBUG_KEYSTORE`, else the pinned
+workspace keystore `../matedoku-signing/debug.keystore`, else
 `~/.android/debug.keystore` (generated on first use with the standard
-debug passwords; never committed to the repo).
+debug passwords; never committed to the repo). The pinned keystore keeps
+the signing certificate stable across VM replacement — a regenerated
+`~/.android` keystore changes the cert, Android then refuses in-place
+updates, and uninstalling wipes progress. Keep the pinned keystore
+backed up; losing it means one uninstall/reinstall for existing installs.
 
 The release build reads its signing material **only from environment
 variables** — `RELEASE_KEYSTORE_PATH`, `RELEASE_KEYSTORE_PASSWORD`,

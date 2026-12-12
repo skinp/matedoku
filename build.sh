@@ -11,7 +11,9 @@
 #   located via ANDROID_HOME or ANDROID_SDK_ROOT.
 #   Override versions with ANDROID_PLATFORM / ANDROID_BUILD_TOOLS_VERSION.
 #
-# Debug signing: uses $MATEDOKU_DEBUG_KEYSTORE, else ~/.android/debug.keystore
+# Debug signing: uses $MATEDOKU_DEBUG_KEYSTORE, else the pinned workspace
+# keystore ../matedoku-signing/debug.keystore (stable across VM replacement,
+# so in-place updates keep progress), else ~/.android/debug.keystore
 # (generated on first use, standard "android" passwords). Never committed.
 #
 # Release signing: all four must be set, nothing is read from the repo:
@@ -91,7 +93,11 @@ jar uf build/apk/with-dex.apk -C build/apk/dex classes.dex
 
 echo "== sign ($MODE) =="
 if [ "$MODE" = debug ]; then
-    DEBUG_KS="${MATEDOKU_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
+    DEBUG_KS="${MATEDOKU_DEBUG_KEYSTORE:-}"
+    if [ -z "$DEBUG_KS" ] && [ -f ../matedoku-signing/debug.keystore ]; then
+        DEBUG_KS=../matedoku-signing/debug.keystore
+    fi
+    DEBUG_KS="${DEBUG_KS:-$HOME/.android/debug.keystore}"
     if [ ! -f "$DEBUG_KS" ]; then
         mkdir -p "$(dirname "$DEBUG_KS")"
         echo "generating debug keystore at $DEBUG_KS"

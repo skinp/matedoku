@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.39 (versionCode 40) — 2026-12-11
+
+Stable debug signing: build.sh prefers the pinned
+workspace keystore (../matedoku-signing/debug.keystore)
+over ~/.android, which is regenerated on VM replacement
+and broke in-place updates (signature mismatch forced
+uninstall, wiping progress). Cert fingerprint unchanged
+from v1.25–v1.38, so this installs over them. If an
+older build with a different cert is installed, one last
+uninstall is needed; after that updates preserve progress.
+
 ## 1.38 (versionCode 39) — 2026-12-11
 
 Mode selector row aligned: baseline alignment off
