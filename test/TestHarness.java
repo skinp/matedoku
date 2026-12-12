@@ -15,6 +15,7 @@ import com.pawdoku.app.HintLadder;
 import com.pawdoku.app.PersonalBests;
 import com.pawdoku.app.OverlayPolicy;
 import com.pawdoku.app.GameConfig;
+import com.pawdoku.app.AppVersion;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -2366,6 +2367,12 @@ public class TestHarness {
                 System.out.println("FAIL gameconfig"); failures++;
             }
             System.out.println("gameconfig tests done");
+            if (!AppVersion.label("1.28", 29).equals("Matedoku 1.28 (29)")
+                    || !AppVersion.label(null, 0).equals("Matedoku")
+                    || !AppVersion.label("", 29).equals("Matedoku (29)")
+                    || !AppVersion.label("1.28", 0).equals("Matedoku 1.28")) {
+                System.out.println("FAIL appversion"); failures++;
+            }
         }
 
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");

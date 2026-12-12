@@ -1703,6 +1703,11 @@ Not in GameConfig: enum-like codes (owning class), colours
 (`Theme.java` is the single palette), persisted-format keys/
 versions (migration, not tuning).
 
+Version display: Settings and Help sheets end with a subtle
+muted `Matedoku <versionName> (<versionCode>)` line read from
+the installed package (manifest is the single source); never
+on the main screen.
+
 State fields remain on the activity and are shared with the
 collaborators above (package-private); a future step could move
 them into an explicit `GameSession` object, but that is a

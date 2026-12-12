@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28 (versionCode 29) — 2026-12-11
+
+App version (versionName + versionCode, read from the
+installed package/manifest) shown in subtle muted text at
+the bottom of the Settings and Help sheets. Not on the
+main screen.
+
 ## 1.27 (versionCode 28) — 2026-12-11
 
 Centralized tunables: new `GameConfig.java` is the single

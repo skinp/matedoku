@@ -236,6 +236,27 @@ void helperText(LinearLayout parent, String text) {
     t.setPadding(host.dp(20), host.dp(3), host.dp(20), host.dp(2));
     parent.addView(t);
 }
+/** Subtle version line at the bottom of Settings/Help. */
+void versionFooter(LinearLayout parent) {
+    String label;
+    try {
+        android.content.pm.PackageInfo info = host.getPackageManager()
+                .getPackageInfo(host.getPackageName(), 0);
+        long code = android.os.Build.VERSION.SDK_INT >= 28
+                ? info.getLongVersionCode() : info.versionCode;
+        label = AppVersion.label(info.versionName, code);
+    } catch (Exception e) {
+        label = AppVersion.label(null, 0);
+    }
+    TextView t = new TextView(host);
+    t.setText(label);
+    t.setTextSize(12);
+    t.setTextColor(SUBTEXT);
+    t.setGravity(Gravity.CENTER);
+    t.setPadding(host.dp(20), host.dp(18), host.dp(20), host.dp(2));
+    t.setContentDescription("App version " + label);
+    parent.addView(t);
+}
 void closeFooter(LinearLayout parent,
                          final AlertDialog[] holder) {
     TextView close = new TextView(host);
@@ -663,6 +684,7 @@ void showHelp() {
             + "the screen won't dim while Matedoku is in front, "
             + "however long you think. Turn it off there to use "
             + "your normal system screen timeout.");
+    versionFooter(col);
     closeFooter(col, holder);
     holder[0] = host.showPausedDialog(new AlertDialog.Builder(host)
             .setView(sheetScroll(col)));
@@ -777,6 +799,7 @@ void showSettings() {
         actionRow(col, IconView.TRASH, "Reset stats\u2026",
                 "Wipes stats only \u00B7 board & settings kept",
                 0xFFFF8A8A, v -> host.statsSheets.confirmResetStats());
+        versionFooter(col);
         closeFooter(col, holder);
     };
     fill[0].run();
