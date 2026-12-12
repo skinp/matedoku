@@ -249,7 +249,7 @@ void resetStats() {
     host.recordOutcome = null;
     host.completed = 0;
     host.endlessRng.reset(new java.security.SecureRandom().nextLong()); host.store.persistEndlessRng();
-    host.campaignLevel=1;host.campaignUnlocked=1;host.campaignStars=new int[Campaign.TOTAL_LEVELS+1];host.store.persistCampaign();host.prefs.edit().remove("savedCampaign").apply();
+    host.campaignLevel=1;host.campaignUnlocked=1;host.campaignStars=new int[Campaign.TOTAL_LEVELS+1];host.store.persistCampaign();{android.content.SharedPreferences.Editor e=host.prefs.edit().remove("savedCampaign"); for(String k:new java.util.ArrayList<>(host.prefs.getAll().keySet())) if(k.startsWith("savedCampaign_")) e.remove(k); e.apply();}
     SharedPreferences.Editor editor = host.prefs.edit();
     for (String key : Stats.RESET_PREF_KEYS) editor.remove(key);
     // Store an explicit empty aggregate (rather than leaving the key

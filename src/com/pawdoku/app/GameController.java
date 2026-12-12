@@ -276,12 +276,13 @@ void loadCampaign(int lvl, boolean abandonCurrent) {
     host.generating=true; host.puzzle=null; host.clearHintLadder(); host.undoStack.clear();
     host.prefs.edit().putString("lastMode","campaign").apply(); host.store.persistCampaign();
     host.updateStatus(); host.board.invalidate();
-    final GameState snapshot=host.store.savedSnapshot("savedCampaign");
-    final boolean resume=snapshot!=null&&snapshot.campaignMode&&snapshot.campaignLevel==host.campaignLevel;
+    GameState snapshot=host.store.savedSnapshot("savedCampaign_"+host.campaignLevel);
+    if(snapshot==null){GameState legacy=host.store.savedSnapshot("savedCampaign"); if(legacy!=null&&legacy.campaignLevel==host.campaignLevel)snapshot=legacy;}
+    final GameState snap=snapshot; final boolean resume=snap!=null&&snap.campaignMode&&snap.campaignLevel==host.campaignLevel;
     final int level=host.campaignLevel;
     host.genPool.execute(() -> { final Puzzle p=Campaign.boardFor(level);
         host.ui.post(() -> { if(generation!=host.loadGeneration)return; host.puzzle=p;host.generating=false;
-            if(resume&&snapshot.n==p.n&&!snapshot.boardDone)applySnapshot(snapshot);
+            if(resume&&snap.n==p.n&&!snap.boardDone)applySnapshot(snap);
             else if(host.campaignStars[level]>0)dealCompletedCampaign(p,level);
             else dealFresh(p);
             host.save();host.persistGameState();host.updateStatus();host.updateDraftUi();host.board.invalidate();

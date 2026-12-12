@@ -348,7 +348,7 @@ private TextView campaignChevron(String glyph, String desc, int dir) {
         int target = host.campaignLevel + dir;
         if (host.campaignMode && target >= 1
                 && target <= host.campaignUnlocked)
-            host.loadCampaign(target, true);
+            host.loadCampaign(target, false);
     });
     t.setLayoutParams(new LinearLayout.LayoutParams(
             host.dp(28), host.dp(36)));
@@ -373,7 +373,7 @@ private void attachCampaignSwipe(View v) {
                     (e.getRawX() - down[0]) / density,
                     (e.getRawY() - down[1]) / density);
             if (target > 0) {
-                host.loadCampaign(target, true);
+                host.loadCampaign(target, false);
                 return true;
             }
         }

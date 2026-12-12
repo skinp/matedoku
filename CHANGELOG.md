@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.49 (versionCode 50) — 2026-12-11
+
+- Campaign state persisted per level: swipe away and back restores in-progress/completed board exactly; navigation no longer abandons. Board page-swipe removed (board drag paints X only); swipe outside board + chevrons navigate.
+
 ## 1.48 (versionCode 49) — 2026-12-11
 
 - Campaign: revisiting a completed level (swipe/menu) shows the solved board, not a blank reset. Replay/Restart is manual opt-in only.

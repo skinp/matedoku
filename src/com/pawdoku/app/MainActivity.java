@@ -212,12 +212,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     void loadDaily(boolean a) { controller.loadDaily(a); }
     void loadCampaign(int l,boolean a){controller.loadCampaign(l,a);}
     public boolean campaignPageSwipe(float dxDp, float dyDp, long dtMs) {
-        if (!campaignMode) return false;
-        int target = UiSpec.campaignPageSwipeTarget(campaignLevel,
-                campaignUnlocked, dxDp, dyDp, dtMs);
-        if (target < 0) return false;
-        loadCampaign(target, true);
-        return true;
+        return false; // v1.49: board swipe paints X only; page via outside-board swipe/chevrons
     }
     void restart() { controller.restart(); }
     public void pushUndo() { controller.pushUndo(); }
