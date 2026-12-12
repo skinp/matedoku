@@ -1493,6 +1493,14 @@ public class TestHarness {
                     Stats.RESULT_ABANDONED, 1000, 1000, 0, 0, 0, 0, 0, false));
             if (!agg.encode().startsWith("0;0;")) { System.out.println("FAIL retired streak placeholders"); failures++; }
             System.out.println("restart semantics tests done");
+            if (UiSpec.campaignSwipeTarget(5, 10, -80, 10) != 6
+                    || UiSpec.campaignSwipeTarget(5, 10, 80, 10) != 4
+                    || UiSpec.campaignSwipeTarget(10, 10, -80, 0) != -1
+                    || UiSpec.campaignSwipeTarget(1, 10, 80, 0) != -1
+                    || UiSpec.campaignSwipeTarget(5, 10, -40, 0) != -1
+                    || UiSpec.campaignSwipeTarget(5, 10, -80, 60) != -1) {
+                System.out.println("FAIL campaign swipe target"); failures++;
+            }
         }
 
 

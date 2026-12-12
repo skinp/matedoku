@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.43 (versionCode 44) — 2026-12-11
+
+Campaign swipe: horizontal swipe on the info bar goes to
+previous (right) / next unlocked (left) level. Board drag
+unchanged (still paints X); swipe needs 64dp, mostly
+horizontal, and stops at unlocked boundary.
+
 ## 1.42 (versionCode 43) — 2026-12-11
 
 Streak is Daily-only: removed legacy Endless/solve streak

@@ -170,6 +170,21 @@ public final class UiSpec {
     }
 
     /**
+     * Campaign info-bar swipe (v1.43): horizontal swipe on the
+     * info/header area only, never the board (board drag paints X).
+     * Left = next unlocked level, right = previous. Returns target
+     * level, or -1 for no navigation (too short, too vertical, or
+     * already at the unlocked boundary).
+     */
+    public static int campaignSwipeTarget(int level, int unlocked,
+                                          float dxDp, float dyDp) {
+        if (Math.abs(dxDp) < 64 || Math.abs(dxDp) < 2 * Math.abs(dyDp))
+            return -1;
+        int target = dxDp < 0 ? level + 1 : level - 1;
+        return target >= 1 && target <= unlocked ? target : -1;
+    }
+
+    /**
      * First endless level of each board-size band (see
      * Puzzle.sizeForLevel). The game sheet's size selector jumps to
      * this level, preserving the existing level/size semantics.

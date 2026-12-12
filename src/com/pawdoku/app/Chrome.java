@@ -5,6 +5,7 @@ import static com.pawdoku.app.Theme.*;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -327,6 +328,28 @@ void makeStripViews() {
     host.bubblesView = new BubblesView(host);
     host.bubblesView.scale = host.layout.unit;
 }
+private void attachCampaignSwipe(View v) {
+    final float[] down = new float[2];
+    v.setOnTouchListener((view, e) -> {
+        if (!host.campaignMode) return false;
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            down[0] = e.getRawX(); down[1] = e.getRawY();
+            return false; // let timer tap etc. still work
+        }
+        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+            float density = host.getResources().getDisplayMetrics().density;
+            int target = UiSpec.campaignSwipeTarget(host.campaignLevel,
+                    host.campaignUnlocked,
+                    (e.getRawX() - down[0]) / density,
+                    (e.getRawY() - down[1]) / density);
+            if (target > 0) {
+                host.loadCampaign(target, true);
+                return true;
+            }
+        }
+        return false;
+    });
+}
 LinearLayout makeInfoBar() {
     makeInfoViews();
     LinearLayout info = new LinearLayout(host);
@@ -348,6 +371,7 @@ LinearLayout makeInfoBar() {
     info.addView(spacer, new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.MATCH_PARENT, 1f));
     info.addView(host.streakBox);
+    attachCampaignSwipe(info);
     return info;
 }
 LinearLayout makeInfoColumn() {
@@ -376,6 +400,7 @@ LinearLayout makeInfoColumn() {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
     streakLp.setMargins(0, host.dp(6), 0, 0);
     col.addView(host.streakBox, streakLp);
+    attachCampaignSwipe(col);
     return col;
 }
 LinearLayout makeBoardStrip() {
