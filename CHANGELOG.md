@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.36 (versionCode 37) — 2026-12-11
+
+Game selector: Daily left, Campaign centre, Endless as
+a + button on the right (random grid, no stats).
+
 ## 1.35 (versionCode 36) — 2026-12-11
 
 Game pill sizes to its text; Campaign pill no longer

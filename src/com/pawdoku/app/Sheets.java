@@ -370,6 +370,46 @@ void choiceRow(LinearLayout parent, String[] labels,
         parent.addView(row);
     }
 }
+/** Mode selector: Daily | Campaign | + (Endless). */
+void modeSelectorRow(LinearLayout parent, int selected,
+                     final Choice choice) {
+    String[] labels = {"Daily", "Campaign", "+"};
+    String[] descs = {"Daily", "Campaign",
+            "Endless, random grid, no stats"};
+    LinearLayout row = new LinearLayout(host);
+    row.setPadding(host.dp(16), host.dp(2), host.dp(16), host.dp(2));
+    final TextView[] chips = new TextView[3];
+    for (int pos = 0; pos < 3; pos++) {
+        final int p = pos;
+        TextView chip = new TextView(host);
+        chip.setText(labels[pos]);
+        chip.setTextSize(pos == 2 ? 22 : 15);
+        chip.setSingleLine(true);
+        chip.setIncludeFontPadding(false);
+        chip.setGravity(Gravity.CENTER);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setContentDescription(descs[pos]
+                + (pos == selected ? ", selected" : ""));
+        boolean sel = pos == selected;
+        chip.setBackground(sel
+                ? cardBg(BLUE, 0xFFA6C0F5, 12, 0)
+                : cardBg(SURFACE0, SURFACE1, 12, SURFACE1));
+        chip.setTextColor(sel ? CRUST : INK);
+        if (sel || pos == 2)
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chips[pos] = chip;
+        chip.setOnClickListener(v -> choice.onChoice(p));
+        LinearLayout.LayoutParams lp = pos == 2
+                ? new LinearLayout.LayoutParams(host.dp(56),
+                        host.dp(48))
+                : new LinearLayout.LayoutParams(0, host.dp(48),
+                        pos == 1 ? 1.25f : 1f);
+        lp.setMargins(host.dp(3), 0, host.dp(3), 0);
+        row.addView(chip, lp);
+    }
+    parent.addView(row);
+}
 LinearLayout sheetColumn() {
     LinearLayout col = new LinearLayout(host);
     col.setOrientation(LinearLayout.VERTICAL);
@@ -400,12 +440,15 @@ void showGameSheet() {
     col.addView(brandHeader(head));
 
     col.addView(sectionLabel("MODE"));
-    choiceRow(col, new String[]{"Daily", "Endless", "Campaign"},
-            host.dailyMode ? 0 : host.campaignMode ? 2 : 1, pos -> {
+    // Daily left, Campaign centre, Endless as a + button
+    // right (v1.36): the two tracked modes front and centre,
+    // Endless is just "deal me a random grid".
+    modeSelectorRow(col,
+            host.dailyMode ? 0 : host.campaignMode ? 1 : 2, pos -> {
                 if (holder[0] != null) holder[0].dismiss();
                 if (pos == 0 && !host.dailyMode) host.loadDaily(false);
-                else if (pos == 1 && (host.dailyMode||host.campaignMode)) host.loadLevel(host.level, false);
-                else if (pos == 2 && !host.campaignMode) host.loadCampaign(host.campaignLevel,false);
+                else if (pos == 1 && !host.campaignMode) host.loadCampaign(host.campaignLevel,false);
+                else if (pos == 2 && (host.dailyMode||host.campaignMode)) host.loadLevel(host.level, false);
             });
 
     col.addView(sectionLabel("BOARD"));
