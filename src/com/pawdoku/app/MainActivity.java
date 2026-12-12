@@ -315,6 +315,62 @@ public class MainActivity extends Activity implements BoardView.Host {
 
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
+    static final int REQ_EXPORT = 41, REQ_IMPORT = 42;
+    void exportProgress() {
+        persistGameState();
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TITLE, "matedoku-progress.txt");
+        startActivityForResult(i, REQ_EXPORT);
+    }
+    void importProgress() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*");
+        startActivityForResult(i, REQ_IMPORT);
+    }
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            if (req == REQ_EXPORT) {
+                java.io.OutputStream os = getContentResolver()
+                    .openOutputStream(data.getData());
+                os.write(ProgressBackup.encode(prefs.getAll())
+                    .getBytes("UTF-8"));
+                os.close();
+                Toast.makeText(this, "Progress exported", Toast.LENGTH_SHORT).show();
+            } else if (req == REQ_IMPORT) {
+                java.io.InputStream is = getContentResolver()
+                    .openInputStream(data.getData());
+                java.io.ByteArrayOutputStream buf =
+                    new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[8192]; int n;
+                while ((n = is.read(b)) > 0) buf.write(b, 0, n);
+                is.close();
+                java.util.Map<String, Object> map = ProgressBackup.decode(
+                    new String(buf.toByteArray(), "UTF-8"));
+                SharedPreferences.Editor e = prefs.edit().clear();
+                for (java.util.Map.Entry<String, Object> en : map.entrySet()) {
+                    Object v = en.getValue();
+                    if (v instanceof Integer) e.putInt(en.getKey(), (Integer) v);
+                    else if (v instanceof Long) e.putLong(en.getKey(), (Long) v);
+                    else if (v instanceof Boolean) e.putBoolean(en.getKey(), (Boolean) v);
+                    else if (v instanceof Float) e.putFloat(en.getKey(), (Float) v);
+                    else e.putString(en.getKey(), String.valueOf(v));
+                }
+                e.commit();
+                Toast.makeText(this, "Progress imported", Toast.LENGTH_SHORT).show();
+                recreate();
+            }
+        } catch (Exception ex) {
+            Toast.makeText(this, "Backup failed: " + ex.getMessage(),
+                Toast.LENGTH_LONG).show();
+        }
+    }
+
     /**
      * Board-first, fully responsive layout (hybrid B+C).
      * Top icon bar (game pill shows Daily/Endless), modest gap,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.41 (versionCode 42) — 2026-12-11
+
+Settings export/import progress via system file picker
+(no permissions): full backup file restores campaign,
+stats, settings and saved boards after a reinstall.
+
 ## 1.40 (versionCode 41) — 2026-12-11
 
 Android Auto Backup rules: pawdoku SharedPreferences

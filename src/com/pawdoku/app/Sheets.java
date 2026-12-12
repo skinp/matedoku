@@ -849,6 +849,13 @@ void showSettings() {
                 + "clear them and stay in Draft; tap again with "
                 + "none to exit. Long-press Draft also clears.");
 
+        col.addView(sectionLabel("PROGRESS BACKUP"));
+        actionRow(col, IconView.SHARE, "Export progress\u2026",
+                "Save a backup file \u00B7 restore after reinstall",
+                v -> host.exportProgress());
+        actionRow(col, IconView.SHARE, "Import progress\u2026",
+                "Restore from a backup file \u00B7 replaces current",
+                v -> host.importProgress());
         col.addView(sectionLabel("STATS"));
         actionRow(col, IconView.TRASH, "Reset stats\u2026",
                 "Wipes stats only \u00B7 board & settings kept",
