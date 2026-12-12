@@ -44,6 +44,7 @@ class BoardView extends View {
         void undo();
         void persistGameState();
         void dismissHintOverlay();
+        boolean campaignPageSwipe(float dxDp, float dyDp, long dtMs);
     }
 
     private final Host host;
@@ -51,6 +52,7 @@ class BoardView extends View {
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private float cell, ox, oy;
     private long downTime, lastTapTime;
+    private float downX, downY;
     private int downR = -1, downC = -1, lastTapR = -1, lastTapC = -1;
     private boolean longPressed, dragged;
     private int dragMode = DragStroke.NONE;
@@ -309,11 +311,16 @@ class BoardView extends View {
                 host.setManualPaused(false);
             return true; // tap only resumes; never marks a cell
         }
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            downX = e.getX(); downY = e.getY();
+            downTime = System.currentTimeMillis();
+        }
         if (host.puzzle() == null || host.boardDone() || host.finishing()) return true;
         int[] rc = cellAt(e.getX(), e.getY());
         if (host.draftMode() && host.draftEnabled()) {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null)
-                host.draftTap(rc[0], rc[1]);
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null) {
+                if (!tryPageSwipe(e)) host.draftTap(rc[0], rc[1]);
+            }
             return true;
         }
         switch (e.getActionMasked()) {
@@ -353,6 +360,13 @@ class BoardView extends View {
             }
             case MotionEvent.ACTION_UP: {
                 handler.removeCallbacks(longPressTask);
+                if (!longPressed && tryPageSwipe(e)) {
+                    // Roll back any X paint from this stroke: the
+                    // pre-stroke undo snapshot restores exact cells.
+                    if (dragged && dragMode != DragStroke.NONE) host.undo();
+                    dragged = false; dragMode = DragStroke.NONE;
+                    return true;
+                }
                 if (dragged && dragMode != DragStroke.NONE)
                     host.persistGameState();
                 if (longPressed || dragged || rc == null) return true;
@@ -377,5 +391,11 @@ class BoardView extends View {
                 return true;
         }
         return true;
+    }
+    private boolean tryPageSwipe(MotionEvent e) {
+        float density = getResources().getDisplayMetrics().density;
+        return host.campaignPageSwipe((e.getX() - downX) / density,
+                (e.getY() - downY) / density,
+                System.currentTimeMillis() - downTime);
     }
 }

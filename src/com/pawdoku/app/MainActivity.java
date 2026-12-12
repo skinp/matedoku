@@ -78,7 +78,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     final GameController controller = new GameController(this);
     final TimerDialogs timerDialogs = new TimerDialogs(this);
     BoardView board;
-    TextView timerView, gradePill, sizeView, streakView, draftChip;
+    TextView timerView, gradePill, sizeView, streakView, draftChip, campaignPrev, campaignNext;
     LinearLayout streakBox;
     IconView flameView;
     IconView gameButton;
@@ -211,6 +211,14 @@ public class MainActivity extends Activity implements BoardView.Host {
     void loadDaily() { controller.loadDaily(); }
     void loadDaily(boolean a) { controller.loadDaily(a); }
     void loadCampaign(int l,boolean a){controller.loadCampaign(l,a);}
+    public boolean campaignPageSwipe(float dxDp, float dyDp, long dtMs) {
+        if (!campaignMode) return false;
+        int target = UiSpec.campaignPageSwipeTarget(campaignLevel,
+                campaignUnlocked, dxDp, dyDp, dtMs);
+        if (target < 0) return false;
+        loadCampaign(target, true);
+        return true;
+    }
     void restart() { controller.restart(); }
     public void pushUndo() { controller.pushUndo(); }
     public void undo() { controller.undo(); }

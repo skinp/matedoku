@@ -170,16 +170,32 @@ public final class UiSpec {
     }
 
     /**
-     * Campaign info-bar swipe (v1.43): horizontal swipe on the
-     * info/header area only, never the board (board drag paints X).
+     * Campaign swipe (v1.43, widened v1.47): horizontal swipe on
+     * header/info/empty areas outside the board, never the board (board drag paints X).
      * Left = next unlocked level, right = previous. Returns target
      * level, or -1 for no navigation (too short, too vertical, or
      * already at the unlocked boundary).
      */
     public static int campaignSwipeTarget(int level, int unlocked,
                                           float dxDp, float dyDp) {
-        if (Math.abs(dxDp) < 64 || Math.abs(dxDp) < 2 * Math.abs(dyDp))
+        if (Math.abs(dxDp) < 48 || Math.abs(dxDp) < 2 * Math.abs(dyDp))
             return -1;
+        int target = dxDp < 0 ? level + 1 : level - 1;
+        return target >= 1 && target <= unlocked ? target : -1;
+    }
+
+    /**
+     * Campaign board page-swipe (v1.47): fast, long, mostly-
+     * horizontal flick pages prev/next unlocked; slow/short
+     * drags remain X paint. Thresholds: >=96dp, |dx| >= 3|dy|,
+     * velocity >= 0.35dp/ms, duration <= 600ms.
+     */
+    public static int campaignPageSwipeTarget(int level, int unlocked,
+            float dxDp, float dyDp, long dtMs) {
+        if (dtMs <= 0 || dtMs > 600) return -1;
+        if (Math.abs(dxDp) < 96 || Math.abs(dxDp) < 3 * Math.abs(dyDp))
+            return -1;
+        if (Math.abs(dxDp) / dtMs < 0.35f) return -1;
         int target = dxDp < 0 ? level + 1 : level - 1;
         return target >= 1 && target <= unlocked ? target : -1;
     }

@@ -1503,8 +1503,22 @@ public class TestHarness {
                     || UiSpec.campaignSwipeTarget(10, 10, -80, 0) != -1
                     || UiSpec.campaignSwipeTarget(1, 10, 80, 0) != -1
                     || UiSpec.campaignSwipeTarget(5, 10, -40, 0) != -1
+                    || UiSpec.campaignSwipeTarget(5, 10, -50, 5) != 6
+                    || UiSpec.campaignSwipeTarget(5, 10, 50, 5) != 4
                     || UiSpec.campaignSwipeTarget(5, 10, -80, 60) != -1) {
                 System.out.println("FAIL campaign swipe target"); failures++;
+            }
+            // Board page-swipe: fast/long/flat pages; slow, short,
+            // steep, or boundary flicks stay X paint.
+            if (UiSpec.campaignPageSwipeTarget(5, 10, -160, 20, 200) != 6
+                    || UiSpec.campaignPageSwipeTarget(5, 10, 160, -20, 200) != 4
+                    || UiSpec.campaignPageSwipeTarget(5, 10, -160, 20, 800) != -1
+                    || UiSpec.campaignPageSwipeTarget(5, 10, -80, 0, 100) != -1
+                    || UiSpec.campaignPageSwipeTarget(5, 10, -160, 80, 200) != -1
+                    || UiSpec.campaignPageSwipeTarget(5, 10, -100, 0, 400) != -1
+                    || UiSpec.campaignPageSwipeTarget(10, 10, -160, 0, 200) != -1
+                    || UiSpec.campaignPageSwipeTarget(1, 10, 160, 0, 200) != -1) {
+                System.out.println("FAIL campaign page swipe"); failures++;
             }
         }
 

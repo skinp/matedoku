@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.47 (versionCode 48) — 2026-12-11
+
+Campaign swipe fixed and widened: the touch listener now
+consumes ACTION_DOWN (returning false meant Android never
+delivered ACTION_UP to the non-clickable info bar, so swipe
+never fired). Swipe works on header/info/empty areas outside
+the board (root, top bar, spacers, strip, bottom bar), left
+= next unlocked, right = previous, 48dp mostly-horizontal.
+Chevron hints flank the level label in Campaign (dimmed at
+boundaries, tappable). Board page-swipe: fast (>=0.35dp/ms),
+long (>=96dp), mostly-horizontal (|dx|>=3|dy|, <=600ms) flick
+on the board pages prev/next unlocked and rolls back any X
+paint from that stroke; slow/short drags still paint X.
+
 ## 1.46 (versionCode 47) — 2026-12-11
 
 Per-mode independent streaks: Daily consecutive days, Campaign/Endless any solve +1 (replay counts), abandon/restart after first Mate breaks that mode only. Flame shows current mode streak labelled; stats cards for each. Fixed Endless win touching Daily streak.
