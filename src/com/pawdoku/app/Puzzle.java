@@ -348,6 +348,21 @@ public final class Puzzle {
         return best; // closest match; cap keeps worst case bounded
     }
 
+    /** Board identity hash: regions + solution (colour labels matter). */
+    public long boardHash() {
+        long h = 0xcbf29ce484222325L ^ n;
+        for (int r=0;r<n;r++){ for(int c=0;c<n;c++){h^=region[r][c]+1;h*=0x100000001b3L;} h^=solutionCol[r]+11;h*=0x100000001b3L; }
+        return EndlessRng.splitmix64(h);
+    }
+    /** Random Endless board from a stream seed (v1.30), grade-filtered like forLevel. */
+    public static Puzzle forSeed(int n, int pref, long seed) {
+        if (pref<0||pref>6) pref=0;
+        if (pref==0) return generate(n,new Random(seed));
+        final int CAP = pref==GRADE_EASY?GameConfig.GEN_CAP_EASY:pref==GRADE_MEDIUM?GameConfig.GEN_CAP_MEDIUM:pref==GRADE_HARD?GameConfig.GEN_CAP_HARD:pref==GRADE_EXTREME?(n>=10?GameConfig.GEN_CAP_EXTREME_10:n>=9?GameConfig.GEN_CAP_EXTREME_9:GameConfig.GEN_CAP_EXTREME_SMALL):GameConfig.GEN_CAP_DEFAULT;
+        Puzzle best=null;int bestDist=Integer.MAX_VALUE;
+        for(int a=0;a<CAP;a++){Puzzle p=generate(n,new Random(EndlessRng.splitmix64(seed^(a*0x27D4EB2F165667C5L)^(pref*0x165667B19E3779F9L))));int d=Math.abs(p.grade()-pref);if(d==0)return p;if(d<bestDist){bestDist=d;best=p;}}
+        return best;
+    }
     // Par table lives in GameConfig.PAR_SECONDS.
 
     /** Par time in seconds for a board of this size and grade. */

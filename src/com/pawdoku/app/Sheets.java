@@ -395,7 +395,7 @@ void showGameSheet() {
               + String.format(java.util.Locale.US, "%02d-%02d",
                     host.dailyDateInt / 100 % 100, host.dailyDateInt % 100)
               + " \u00B7 streak " + host.effectiveDailyStreak()
-            : "Endless \u00B7 solved " + host.completed;
+            : "Endless \u00B7 random, no stats";
     col.addView(brandHeader(head));
 
     col.addView(sectionLabel("MODE"));

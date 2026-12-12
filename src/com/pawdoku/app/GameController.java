@@ -171,31 +171,40 @@ void loadLevel(final int lvl, boolean abandonCurrent,
     host.updateStatus();
     host.board.invalidate();
     final GameState snapshot = host.store.savedSnapshot("savedEndless");
-    if (snapshot != null && !snapshot.matchesEndless(lvl, host.diffPref)) {
-        // Explicit Endless discard (new/size/difficulty): record
-        // abandoned once, slot not kept for replay. When the
-        // discarded host.board is the current one, recordAttempt
-        // above already did it; from Daily, record the slot.
+    final boolean resume = !abandonCurrent && snapshot != null && !snapshot.dailyMode;
+    if (snapshot != null && !resume) {
         if (wasDaily) host.store.recordAbandonedSnapshot(snapshot);
         host.prefs.edit().remove("savedEndless").apply();
     }
+    final int size = resume ? snapshot.n : Puzzle.sizeForLevel(lvl);
+    final int pref = host.diffPref;
     host.genPool.execute(() -> {
-        final Puzzle p = Puzzle.forLevel(lvl, host.diffPref);
-        host.ui.post(() -> {
-            if (generation != host.loadGeneration) return; // superseded
-            host.puzzle = p;
-            host.generating = false;
-            if (snapshot != null && snapshot.matchesEndless(lvl, host.diffPref)
-                    && snapshot.n == p.n) {
-                applySnapshot(snapshot);
-            } else {
-                dealFresh(p);
+        Puzzle p; long seed; long index;
+        if (resume) {
+            seed = snapshot.boardSeed; index = snapshot.boardIndex;
+            p = seed != 0 ? Puzzle.forSeed(snapshot.n, snapshot.diffPref, seed)
+                          : Puzzle.forLevel(snapshot.level, snapshot.diffPref);
+        } else {
+            // Draw from master stream until unseen board (never repeat).
+            while (true) {
+                index = host.endlessRng.drawIndex();
+                seed = host.endlessRng.seedFor(index);
+                p = Puzzle.forSeed(size, pref, seed);
+                if (!host.endlessRng.isSeen(p.boardHash())) break;
             }
-            host.save();
-            host.persistGameState();
-            host.updateStatus();
-            host.updateDraftUi();
-            host.board.invalidate();
+            host.endlessRng.markSeen(p.boardHash());
+        }
+        final Puzzle fp=p; final long fseed=seed; final long findex=index;
+        host.ui.post(() -> {
+            if (generation != host.loadGeneration) return;
+            host.puzzle = fp; host.generating = false;
+            host.endlessSeed = fseed; host.endlessIndex = findex;
+            host.endlessRng.markSeen(fp.boardHash());
+            host.store.persistEndlessRng();
+            if (resume && snapshot.n == fp.n) applySnapshot(snapshot);
+            else dealFresh(fp);
+            host.save(); host.persistGameState(); host.updateStatus();
+            host.updateDraftUi(); host.board.invalidate();
             if (host.boardDone && !host.boardSolved) lose();
         });
     });
@@ -683,7 +692,7 @@ void win() {
     host.clearHintLadder();
     host.boardDone = true;
     host.boardSolved = true;
-    if (!host.dailyMode) host.completed++;
+    if (!host.dailyMode) { /* Endless: no stats/continuity (v1.30) */ }
     else if (host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
         int streak = GameState.nextDailyStreak(
                 host.prefs.getInt("dailyStreak", 0),
@@ -707,13 +716,14 @@ void resetAttempt() {
     host.recordOutcome = null; // no record judged for this host.board yet
 }
 void recordAttempt(int result) {
+    if (!host.dailyMode) { host.attempt.recorded = true; return; } // Endless stat-free
     if (host.puzzle == null || !host.attempt.shouldRecord(result, host.timer.elapsedMs))
         return;
     boolean clean = result == Stats.RESULT_SOLVED && host.attempt.isClean();
     long now = System.currentTimeMillis();
     Stats.Record r = new Stats.Record(now,
             host.dailyMode ? "daily" : "endless",
-            host.dailyMode ? host.dailyDateInt : host.level,
+            host.dailyMode ? host.dailyDateInt : (int) Math.min(Integer.MAX_VALUE, host.endlessIndex),
             host.puzzle.n, host.puzzle.grade(), result,
             host.timer.elapsedMs, host.timer.parMs, host.attempt.heartsLost, host.attempt.hints,
             host.attempt.drafts, host.attempt.strikes, host.boardRestarts, clean,

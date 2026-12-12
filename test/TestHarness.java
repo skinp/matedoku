@@ -7,6 +7,7 @@ import com.pawdoku.app.HintPolicy;
 import com.pawdoku.app.UndoStack;
 import com.pawdoku.app.AttemptTracker;
 import com.pawdoku.app.GameState;
+import com.pawdoku.app.EndlessRng;
 import com.pawdoku.app.DragStroke;
 import com.pawdoku.app.DraftLimit;
 import com.pawdoku.app.ScreenAwake;
@@ -2374,6 +2375,18 @@ public class TestHarness {
             }
         }
 
+        { // EndlessRng v1.30
+            EndlessRng r=new EndlessRng(42,0,""); long i0=r.drawIndex(),i1=r.drawIndex();
+            Puzzle a=Puzzle.forSeed(7,0,r.seedFor(i0)), b=Puzzle.forSeed(7,0,r.seedFor(i0));
+            if(i0!=0||i1!=1||a.boardHash()!=b.boardHash()){System.out.println("FAIL endless seed");failures++;}
+            r.markSeen(a.boardHash()); EndlessRng r2=new EndlessRng(42,r.nextIndex,r.encodeSeen());
+            if(!r2.isSeen(a.boardHash())||r2.nextIndex!=2){System.out.println("FAIL endless seen");failures++;}
+            r2.reset(99); if(r2.nextIndex!=0||r2.isSeen(a.boardHash())){System.out.println("FAIL endless reset");failures++;}
+            GameState g=new GameState();g.n=7;g.state=new int[7][7];g.boardSeed=123456789L;g.boardIndex=77;
+            GameState back=GameState.decode(g.encode());
+            if(back==null||back.boardSeed!=123456789L||back.boardIndex!=77){System.out.println("FAIL gamestate v8");failures++;}
+            System.out.println("endless rng tests done");
+        }
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");
         if (failures > 0) System.exit(1);
     }

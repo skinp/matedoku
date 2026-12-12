@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.30 (versionCode 31) — 2026-12-11
+
+Endless is random and never repeats: master RNG seed at first
+launch persisted for app lifecycle, global board index, seen
+board hashes rejected, current seed persisted for exact restore.
+Clearing stats resets seed/seen (only repeat path). Daily
+unchanged deterministic. Endless tracks no
+stats/records/streaks/history.
+
 ## 1.29 (versionCode 30) — 2026-12-11
 
 Hint overlay timeout removed entirely: no auto-fade, no

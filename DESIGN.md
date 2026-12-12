@@ -206,10 +206,15 @@ subject to the started-attempt rule (§11.1).
   player** — not in the menu, completion, stats, or share text.
   Progression drives size bands and stats records, nothing
   player-facing.
-- Endless boards are deterministic per (level, difficulty preference)
-  (§12.5): retrying the same level with the same preference deals the
-  identical board; changing preference deals a different board for
-  that level. With a grade preference set, generation is
+- Endless boards are random and never repeat (v1.30): a master RNG
+  seed is generated at first launch and persisted for the app
+  lifecycle; each new board draws the next global board index from
+  the stream, and seen board hashes (regions+solution) are rejected.
+  Current board seed/index persist for exact restore. Clearing stats
+  resets master seed/index/seen — the only repeat path. Endless
+  tracks NO stats/records/streaks/history: one-and-done random grids
+  (seen hashes only prevent repeats). Daily stays
+  deterministic. With a grade preference set, generation is
   generate-and-test toward that grade with a rarity-scaled attempt
   cap; on cap, the closest grade wins and the board is labelled with
   its **actual** grade (§12.5).

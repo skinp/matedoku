@@ -123,7 +123,8 @@ public class MainActivity extends Activity implements BoardView.Host {
                     new java.util.WeakHashMap<AlertDialog, Boolean>());
     // Draft ghosts are capped concurrently by board size (v1.13,
     // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
-    boolean dailyMode;     // Daily 7x7 (date-seeded) vs Endless levels
+    boolean dailyMode;
+    EndlessRng endlessRng; long endlessSeed; long endlessIndex;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
     int dailyAlgo;         // Puzzle.DAILY_ALGO_* the daily was dealt under
     boolean draftMode;     // in-board toggle: taps place ghost Mates
@@ -268,6 +269,8 @@ public class MainActivity extends Activity implements BoardView.Host {
                 ScreenAwake.DEFAULT_ENABLED);
         finishEnabled = prefs.getBoolean(AutoFinish.PREF_KEY,
                 AutoFinish.DEFAULT_ENABLED);
+        if (!prefs.contains("endlessMasterSeed")) prefs.edit().putLong("endlessMasterSeed", new java.security.SecureRandom().nextLong()).apply();
+        endlessRng = new EndlessRng(prefs.getLong("endlessMasterSeed",0), prefs.getLong("endlessNextIndex",0), prefs.getString("endlessSeen",""));
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         // Personal bests: load the grids, then backfill/heal
         // them from the history log (pre-v1.17 rows carry no Zen

@@ -28,7 +28,7 @@ void save() {
             .apply();
 }
 String timerKey() {
-    return host.dailyMode ? "daily" + host.dailyDateInt : host.level + ":" + host.diffPref;
+    return host.dailyMode ? "daily" + host.dailyDateInt : "e" + host.endlessSeed + ":" + host.diffPref;
 }
 void saveTimerState() {
     if (host.puzzle == null || host.boardDone) return;
@@ -100,7 +100,7 @@ public void persistGameState() {
     g.attempt.matePlaced = host.attempt.matePlaced;
     g.recordOutcome = host.recordOutcome == null
             ? null : host.recordOutcome.encode();
-    g.dailyAlgo = host.dailyAlgo;
+    g.dailyAlgo = host.dailyAlgo; g.boardSeed=host.endlessSeed; g.boardIndex=host.endlessIndex;
     g.undoEntries.addAll(host.undoStack.entriesOldestFirst());
     host.prefs.edit().putString(snapshotKey(), g.encode())
             .putBoolean("lastModeDaily", host.dailyMode).apply();
@@ -124,7 +124,7 @@ void recordAbandonedSnapshot(GameState g) {
 void saveDrafts() {
     if (host.puzzle == null || host.state == null || host.dailyMode) return;
     StringBuilder sb = new StringBuilder();
-    sb.append(host.level).append(':').append(host.diffPref);
+    sb.append(host.endlessSeed).append(':').append(host.diffPref);
     for (int r = 0; r < host.puzzle.n; r++)
         for (int c = 0; c < host.puzzle.n; c++)
             if (host.state[r][c] == Eliminations.DRAFT) sb.append(':').append(r).append(',').append(c);
@@ -139,7 +139,7 @@ void restoreDrafts() {
     if (saved == null) return;
     String[] parts = saved.split(":");
     try {
-        if (parts.length < 3 || Integer.parseInt(parts[0]) != host.level
+        if (parts.length < 3 || Long.parseLong(parts[0]) != host.endlessSeed
                 || Integer.parseInt(parts[1]) != host.diffPref) return;
         for (int i = 2; i < parts.length; i++) {
             String[] rc = parts[i].split(",");
@@ -155,6 +155,7 @@ void persistPersonalBests() {
     host.prefs.edit().putString(PersonalBests.PREF_KEY,
             host.personalBests.encode()).apply();
 }
+void persistEndlessRng(){host.prefs.edit().putLong("endlessMasterSeed",host.endlessRng.masterSeed).putLong("endlessNextIndex",host.endlessRng.nextIndex).putString("endlessSeen",host.endlessRng.encodeSeen()).apply();}
 void persistStats() {
     host.prefs.edit().putString("statsAgg", host.stats.encode()).apply();
 }

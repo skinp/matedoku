@@ -251,6 +251,7 @@ void resetStats() {
     host.personalBests.reset();
     host.recordOutcome = null;
     host.completed = 0;
+    host.endlessRng.reset(new java.security.SecureRandom().nextLong()); host.store.persistEndlessRng(); // only repeat path
     SharedPreferences.Editor editor = host.prefs.edit();
     for (String key : Stats.RESET_PREF_KEYS) editor.remove(key);
     // Store an explicit empty aggregate (rather than leaving the key
