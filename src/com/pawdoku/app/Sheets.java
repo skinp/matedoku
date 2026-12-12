@@ -377,7 +377,12 @@ void modeSelectorRow(LinearLayout parent, int selected,
     String[] descs = {"Daily", "Campaign",
             "Endless, random grid, no stats"};
     LinearLayout row = new LinearLayout(host);
-    row.setPadding(host.dp(16), host.dp(2), host.dp(16), host.dp(2));
+    // v1.38: baseline alignment shifted chips vertically
+    // (15sp labels vs 22sp +), clipping bottoms. Equal
+    // fixed heights, no baseline alignment, real padding.
+    row.setBaselineAligned(false);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(host.dp(16), host.dp(6), host.dp(16), host.dp(6));
     final TextView[] chips = new TextView[3];
     for (int pos = 0; pos < 3; pos++) {
         final int p = pos;
@@ -400,10 +405,11 @@ void modeSelectorRow(LinearLayout parent, int selected,
             chip.setTypeface(Typeface.DEFAULT_BOLD);
         chips[pos] = chip;
         chip.setOnClickListener(v -> choice.onChoice(p));
+        chip.setMinHeight(host.dp(52));
         LinearLayout.LayoutParams lp = pos == 2
                 ? new LinearLayout.LayoutParams(host.dp(56),
-                        host.dp(48))
-                : new LinearLayout.LayoutParams(0, host.dp(48),
+                        host.dp(52))
+                : new LinearLayout.LayoutParams(0, host.dp(52),
                         pos == 1 ? 1.25f : 1f);
         lp.setMargins(host.dp(3), 0, host.dp(3), 0);
         row.addView(chip, lp);

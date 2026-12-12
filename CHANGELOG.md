@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.38 (versionCode 39) — 2026-12-11
+
+Mode selector row aligned: baseline alignment off
+(15sp labels vs 22sp + shifted chips and clipped
+bottoms), all three buttons equal 52dp height with
+vertical padding. Daily / Campaign / + sit flush.
+
 ## 1.37 (versionCode 38) — 2026-12-11
 
 Game pill chevron spacing fixed: width budget covers the
