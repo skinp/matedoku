@@ -51,7 +51,7 @@ void restoreTimerState() {
     if (host.activityResumed && host.dialogDepth == 0 && !host.manualPaused) host.timer.resume(now);
 }
 String snapshotKey() {
-    return host.dailyMode ? "savedDaily" : host.campaignMode ? "savedCampaign_"+host.campaignLevel : "savedEndless";
+    return host.dailyMode ? "savedDaily" : host.campaignMode ? "savedCampaign" : "savedEndless";
 }
 public void persistGameState() {
     if (host.puzzle == null || host.state == null) {
@@ -102,7 +102,7 @@ public void persistGameState() {
             ? null : host.recordOutcome.encode();
     g.dailyAlgo = host.dailyAlgo; g.boardSeed=host.endlessSeed; g.boardIndex=host.endlessIndex;
     g.undoEntries.addAll(host.undoStack.entriesOldestFirst());
-    host.prefs.edit().putString(snapshotKey(), g.encode()).putString(host.campaignMode?"savedCampaign":snapshotKey(), g.encode())
+    host.prefs.edit().putString(snapshotKey(), g.encode())
             .putString("lastMode",host.dailyMode?"daily":host.campaignMode?"campaign":"endless").apply();
 }
 GameState savedSnapshot(String key) {

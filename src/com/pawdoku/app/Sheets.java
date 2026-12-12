@@ -554,14 +554,61 @@ void showGameSheet() {
         col.addView(sectionLabel("CAMPAIGN LEVEL"));
         helperText(col,"Level "+host.campaignLevel+" of "+Campaign.TOTAL_LEVELS+" \u00B7 unlocked to "+host.campaignUnlocked+" \u00B7 stars "+Campaign.starsLabel(host.campaignStars[host.campaignLevel])+" \u00B7 total "+Campaign.totalStars(host.campaignStars)+" / "+(3*Campaign.TOTAL_LEVELS)+" \u00B7 attempts "+host.campaignAttempts[host.campaignLevel]+(host.campaignBestMs[host.campaignLevel]>0?" \u00B7 best "+(host.campaignBestMs[host.campaignLevel]/1000)+"s":""));
         if (host.campaignStars[host.campaignLevel]>0) actionRow(col,IconView.RESTART,"Replay level","Best stars/time kept \u00B7 only improves",v->{if(holder[0]!=null)holder[0].dismiss();host.restart();});
-        if (host.campaignLevel>1) actionRow(col,IconView.RESTART,"Previous level","Level "+(host.campaignLevel-1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel-1,false);});
-        if (host.campaignLevel<host.campaignUnlocked) actionRow(col,IconView.PLAY,"Next level","Level "+(host.campaignLevel+1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel+1,false);});
-        if (host.campaignUnlocked>host.campaignLevel+1) actionRow(col,IconView.PLAY,"Latest unlocked","Level "+host.campaignUnlocked,v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignUnlocked,false);});
+        helperText(col,"Jump to an unlocked level:");
+        campaignLevelGrid(col, holder);
     }
     closeFooter(col, holder);
     holder[0] = host.showPausedDialog(new AlertDialog.Builder(host)
             .setView(sheetScroll(col)));
 }
+void campaignLevelGrid(LinearLayout col, AlertDialog[] holder) {
+    final int cols = 5;
+    LinearLayout row = null;
+    for (int lvl = 1; lvl <= host.campaignUnlocked; lvl++) {
+        if ((lvl - 1) % cols == 0) {
+            row = new LinearLayout(host);
+            row.setPadding(host.dp(16), host.dp(3), host.dp(16), host.dp(3));
+            col.addView(row);
+        }
+        final int target = lvl;
+        boolean current = lvl == host.campaignLevel;
+        TextView b = new TextView(host);
+        b.setText(String.valueOf(lvl));
+        b.setTextSize(15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setTextColor(current ? CRUST : INK);
+        b.setBackground(rounded(current ? BLUE : MANTLE, 10, SURFACE0));
+        b.setClickable(true); b.setFocusable(true);
+        b.setContentDescription("Campaign level " + lvl
+                + (host.campaignStars[lvl] > 0 ? ", completed, "
+                        + Campaign.starsLabel(host.campaignStars[lvl]) : "")
+                + (current ? ", current" : ""));
+        b.setOnClickListener(v -> jumpCampaign(target, holder));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, host.dp(44), 1f);
+        lp.setMargins(host.dp(3), 0, host.dp(3), 0);
+        row.addView(b, lp);
+    }
+}
+void jumpCampaign(int target, AlertDialog[] holder) {
+    if (target == host.campaignLevel) return;
+    boolean unfinished = !host.boardDone && host.attempt.started();
+    if (!unfinished) {
+        if (holder[0] != null) holder[0].dismiss();
+        host.loadCampaign(target, false);
+        return;
+    }
+    host.showPausedDialog(new AlertDialog.Builder(host)
+            .setTitle("Unfinished game")
+            .setMessage("Jump to Level " + target + "? Progress on Level "
+                    + host.campaignLevel + " will be lost.")
+            .setNegativeButton("Stay", null)
+            .setPositiveButton("Jump anyway", (d, w) -> {
+                if (holder[0] != null) holder[0].dismiss();
+                host.loadCampaign(target, true);
+            }));
+}
+
 void showHelp() {
     if (host.finishing) return; // cascade lands first
     final LinearLayout col = sheetColumn();

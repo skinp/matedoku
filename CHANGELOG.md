@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.50 (versionCode 51) — 2026-12-11
+
+- Campaign simplified: swipe/chevrons and per-level snapshots removed; one active board. Level jump is intentional via game-menu unlocked-level grid, with warning when an unfinished started board would lose progress. Completed levels show solved board; Replay manual.
+
 ## 1.49 (versionCode 50) — 2026-12-11
 
 - Campaign state persisted per level: swipe away and back restores in-progress/completed board exactly; navigation no longer abandons. Board page-swipe removed (board drag paints X only); swipe outside board + chevrons navigate.

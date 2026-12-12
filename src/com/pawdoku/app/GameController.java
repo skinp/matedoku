@@ -276,8 +276,7 @@ void loadCampaign(int lvl, boolean abandonCurrent) {
     host.generating=true; host.puzzle=null; host.clearHintLadder(); host.undoStack.clear();
     host.prefs.edit().putString("lastMode","campaign").apply(); host.store.persistCampaign();
     host.updateStatus(); host.board.invalidate();
-    GameState snapshot=host.store.savedSnapshot("savedCampaign_"+host.campaignLevel);
-    if(snapshot==null){GameState legacy=host.store.savedSnapshot("savedCampaign"); if(legacy!=null&&legacy.campaignLevel==host.campaignLevel)snapshot=legacy;}
+    GameState snapshot=host.store.savedSnapshot("savedCampaign");
     final GameState snap=snapshot; final boolean resume=snap!=null&&snap.campaignMode&&snap.campaignLevel==host.campaignLevel;
     final int level=host.campaignLevel;
     host.genPool.execute(() -> { final Puzzle p=Campaign.boardFor(level);

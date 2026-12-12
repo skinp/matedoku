@@ -941,7 +941,7 @@ phones), accounting for font scaling. Chip text model: longest label
 
 - **Game menu:** brand header (Daily: date `MM-DD · streak N`;
   Endless: `Endless · random, no stats` — no level numbers). MODE section:
-  Daily left, Campaign centre, Endless as + right (switching pauses/restores each of the three slots, §14). Campaign: horizontal swipe on header/info/empty areas outside the board = previous (right) / next unlocked (left) level, 48dp mostly-horizontal, chevron hints flank the level label (dimmed at boundaries, tappable); board fast/long/flat flick (>=96dp, |dx|>=3|dy|, >=0.35dp/ms, <=600ms) pages and rolls back stroke paint; slow/short board drag paints X. Touch listener must consume ACTION_DOWN or ACTION_UP is never delivered to non-clickable containers.
+  Daily left, Campaign centre, Endless as + right (switching pauses/restores each of the three slots, §14). Campaign: no swipe/chevrons; one active board (single savedCampaign slot, no per-level snapshots); level jump via game-menu unlocked-level grid, warning if unfinished started board would lose progress; completed levels show solved board, Replay manual.
   BOARD section: Daily solved → locked status card ("Daily solved —
   locked", streak) and **no** Restart/size/difficulty (hidden);
   Endless → icon action cards Restart this board / Pause-or-Resume;

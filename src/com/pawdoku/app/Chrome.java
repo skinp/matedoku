@@ -37,7 +37,6 @@ void buildUi() {
     root.setOrientation(host.layout.landscape
             ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     root.setBackgroundColor(BG);
-    attachCampaignSwipe(root);
     applyInsets(root);
 
     if (host.layout.landscape) {
@@ -252,7 +251,6 @@ void updateFinishMargins() {
 }
 View spacer(int gapDp) {
     View v = new View(host);
-    attachCampaignSwipe(v);
     v.setLayoutParams(new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0,
             Math.max(1, gapDp)));
@@ -275,7 +273,6 @@ LinearLayout makeTopBar() {
     top.addView(iconButton(IconView.STATS, "Stats", v -> host.showStats()));
     top.addView(iconButton(IconView.SETTINGS, "Settings",
             v -> host.showSettings()));
-    attachCampaignSwipe(top);
     return top;
 }
 void makeInfoViews() {
@@ -293,8 +290,6 @@ void makeInfoViews() {
     host.sizeView = new TextView(host);
     host.sizeView.setTextSize(host.layout.modeTextSp);
     host.sizeView.setTextColor(SUBTEXT);
-    host.campaignPrev = campaignChevron("\u2039", "Previous campaign level", -1);
-    host.campaignNext = campaignChevron("\u203A", "Next campaign level", 1);
     // DRAFT chip (v1.12): unmissable Draft signalling in the
     // info bar, shown only while Draft mode is active.
     host.draftChip = new TextView(host);
@@ -333,53 +328,6 @@ void makeStripViews() {
     host.bubblesView = new BubblesView(host);
     host.bubblesView.scale = host.layout.unit;
 }
-private TextView campaignChevron(String glyph, String desc, int dir) {
-    TextView t = new TextView(host);
-    t.setText(glyph);
-    t.setTextSize(22);
-    t.setTypeface(Typeface.DEFAULT_BOLD);
-    t.setTextColor(SUBTEXT);
-    t.setGravity(Gravity.CENTER);
-    t.setContentDescription(desc);
-    t.setClickable(true);
-    t.setFocusable(true);
-    t.setVisibility(View.GONE);
-    t.setOnClickListener(v -> {
-        int target = host.campaignLevel + dir;
-        if (host.campaignMode && target >= 1
-                && target <= host.campaignUnlocked)
-            host.loadCampaign(target, false);
-    });
-    t.setLayoutParams(new LinearLayout.LayoutParams(
-            host.dp(28), host.dp(36)));
-    return t;
-}
-private void attachCampaignSwipe(View v) {
-    final float[] down = new float[2];
-    v.setOnTouchListener((view, e) -> {
-        if (!host.campaignMode) return false;
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            down[0] = e.getRawX(); down[1] = e.getRawY();
-            // Must consume DOWN or Android never delivers UP to a
-            // non-clickable container (the v1.43-46 swipe bug).
-            // Board/buttons/timer are children and consume their
-            // own touches first, so they are unaffected.
-            return true;
-        }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-            float density = host.getResources().getDisplayMetrics().density;
-            int target = UiSpec.campaignSwipeTarget(host.campaignLevel,
-                    host.campaignUnlocked,
-                    (e.getRawX() - down[0]) / density,
-                    (e.getRawY() - down[1]) / density);
-            if (target > 0) {
-                host.loadCampaign(target, false);
-                return true;
-            }
-        }
-        return false;
-    });
-}
 LinearLayout makeInfoBar() {
     makeInfoViews();
     LinearLayout info = new LinearLayout(host);
@@ -391,9 +339,7 @@ LinearLayout makeInfoBar() {
             LinearLayout.LayoutParams.WRAP_CONTENT);
     pillLp.setMargins(host.dp(16), 0, host.dp(14), 0);
     info.addView(host.gradePill, pillLp);
-    info.addView(host.campaignPrev);
     info.addView(host.sizeView);
-    info.addView(host.campaignNext);
     LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -403,7 +349,6 @@ LinearLayout makeInfoBar() {
     info.addView(spacer, new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.MATCH_PARENT, 1f));
     info.addView(host.streakBox);
-    attachCampaignSwipe(info);
     return info;
 }
 LinearLayout makeInfoColumn() {
@@ -419,9 +364,7 @@ LinearLayout makeInfoColumn() {
             LinearLayout.LayoutParams.WRAP_CONTENT);
     pillLp.setMargins(host.dp(14), 0, host.dp(12), 0);
     row.addView(host.gradePill, pillLp);
-    row.addView(host.campaignPrev);
     row.addView(host.sizeView);
-    row.addView(host.campaignNext);
     LinearLayout.LayoutParams draftLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -434,7 +377,6 @@ LinearLayout makeInfoColumn() {
                     LinearLayout.LayoutParams.WRAP_CONTENT);
     streakLp.setMargins(0, host.dp(6), 0, 0);
     col.addView(host.streakBox, streakLp);
-    attachCampaignSwipe(col);
     return col;
 }
 LinearLayout makeBoardStrip() {
@@ -450,7 +392,6 @@ LinearLayout makeBoardStrip() {
     strip.addView(host.heartsView, new LinearLayout.LayoutParams(
             host.dp(host.layout.heartsWidthDp),
             LinearLayout.LayoutParams.MATCH_PARENT));
-    attachCampaignSwipe(strip);
     return strip;
 }
 LinearLayout makeBottomBar() {
@@ -492,7 +433,6 @@ LinearLayout makeBottomBar() {
         bottom.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 host.dp(host.layout.bottomBarDp)));
-    attachCampaignSwipe(bottom);
     return bottom;
 }
 IconView iconButton(int type, String description,
@@ -557,14 +497,6 @@ void updateStatus() {
     host.sizeView.setContentDescription(size + " by " + size + " grid"
             + (host.campaignMode ? ", Campaign level " + host.campaignLevel
                     + " of " + Campaign.TOTAL_LEVELS : ""));
-    if (host.campaignPrev != null) {
-        boolean show = host.campaignMode;
-        host.campaignPrev.setVisibility(show ? View.VISIBLE : View.GONE);
-        host.campaignNext.setVisibility(show ? View.VISIBLE : View.GONE);
-        host.campaignPrev.setAlpha(host.campaignLevel > 1 ? 1f : 0.25f);
-        host.campaignNext.setAlpha(
-                host.campaignLevel < host.campaignUnlocked ? 1f : 0.25f);
-    }
     int streak = host.modeStreak();
     host.streakView.setText(String.valueOf(streak));
     String streakDesc = ModeStreaks.label(host.dailyMode,host.campaignMode) + " " + streak;

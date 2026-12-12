@@ -44,7 +44,6 @@ class BoardView extends View {
         void undo();
         void persistGameState();
         void dismissHintOverlay();
-        boolean campaignPageSwipe(float dxDp, float dyDp, long dtMs);
     }
 
     private final Host host;
@@ -319,7 +318,7 @@ class BoardView extends View {
         int[] rc = cellAt(e.getX(), e.getY());
         if (host.draftMode() && host.draftEnabled()) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP && rc != null) {
-                if (!tryPageSwipe(e)) host.draftTap(rc[0], rc[1]);
+                host.draftTap(rc[0], rc[1]);
             }
             return true;
         }
@@ -360,13 +359,6 @@ class BoardView extends View {
             }
             case MotionEvent.ACTION_UP: {
                 handler.removeCallbacks(longPressTask);
-                if (!longPressed && tryPageSwipe(e)) {
-                    // Roll back any X paint from this stroke: the
-                    // pre-stroke undo snapshot restores exact cells.
-                    if (dragged && dragMode != DragStroke.NONE) host.undo();
-                    dragged = false; dragMode = DragStroke.NONE;
-                    return true;
-                }
                 if (dragged && dragMode != DragStroke.NONE)
                     host.persistGameState();
                 if (longPressed || dragged || rc == null) return true;
@@ -391,11 +383,5 @@ class BoardView extends View {
                 return true;
         }
         return true;
-    }
-    private boolean tryPageSwipe(MotionEvent e) {
-        float density = getResources().getDisplayMetrics().density;
-        return host.campaignPageSwipe((e.getX() - downX) / density,
-                (e.getY() - downY) / density,
-                System.currentTimeMillis() - downTime);
     }
 }
