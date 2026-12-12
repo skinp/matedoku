@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.31 (versionCode 32) — 2026-12-11
+
+Campaign mode: 120 deterministic levels, small/easy to
+large/hard ramp, level numbers shown in Campaign only,
+unlock next, stars/clean per level, retry same board,
+separate campaign slot, stats tracked. Menu Daily/Endless/
+Campaign. Clear stats wipes campaign progress.
+
 ## 1.30 (versionCode 31) — 2026-12-11
 
 Endless is random and never repeats: master RNG seed at first

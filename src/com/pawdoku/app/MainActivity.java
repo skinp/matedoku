@@ -124,6 +124,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     // Draft ghosts are capped concurrently by board size (v1.13,
     // see DraftLimit): 5x5:1, 6x6/7x7:2, 8x8/9x9:3. No selector.
     boolean dailyMode;
+    boolean campaignMode; int campaignLevel=1; int campaignUnlocked=1; int[] campaignStars=new int[Campaign.TOTAL_LEVELS+1];
     EndlessRng endlessRng; long endlessSeed; long endlessIndex;     // Daily 7x7 (date-seeded) vs Endless levels
     int dailyDateInt;      // YYYYMMDD of the loaded daily board
     int dailyAlgo;         // Puzzle.DAILY_ALGO_* the daily was dealt under
@@ -209,6 +210,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     void lose() { controller.lose(); }
     void loadDaily() { controller.loadDaily(); }
     void loadDaily(boolean a) { controller.loadDaily(a); }
+    void loadCampaign(int l,boolean a){controller.loadCampaign(l,a);}
     void restart() { controller.restart(); }
     public void pushUndo() { controller.pushUndo(); }
     public void undo() { controller.undo(); }
@@ -271,6 +273,7 @@ public class MainActivity extends Activity implements BoardView.Host {
                 AutoFinish.DEFAULT_ENABLED);
         if (!prefs.contains("endlessMasterSeed")) prefs.edit().putLong("endlessMasterSeed", new java.security.SecureRandom().nextLong()).apply();
         endlessRng = new EndlessRng(prefs.getLong("endlessMasterSeed",0), prefs.getLong("endlessNextIndex",0), prefs.getString("endlessSeen",""));
+        campaignLevel=Campaign.clampLevel(prefs.getInt("campaignLevel",1)); campaignUnlocked=Math.max(1,Math.min(Campaign.TOTAL_LEVELS,prefs.getInt("campaignUnlocked",1))); campaignStars=Campaign.decodeStars(prefs.getString("campaignStars",""));
         stats = Stats.Aggregates.decode(prefs.getString("statsAgg", null));
         // Personal bests: load the grids, then backfill/heal
         // them from the history log (pre-v1.17 rows carry no Zen
@@ -302,7 +305,9 @@ public class MainActivity extends Activity implements BoardView.Host {
         // Restore the last screen: Daily vs Endless, with the full
         // saved game state for that mode (see GameState). Existing
         // saves without a snapshot default to Endless, as before.
-        if (prefs.getBoolean("lastModeDaily", false)) loadDaily(false);
+        String lastMode=prefs.getString("lastMode", prefs.getBoolean("lastModeDaily",false)?"daily":"endless");
+        if ("daily".equals(lastMode)) loadDaily(false);
+        else if ("campaign".equals(lastMode)) loadCampaign(campaignLevel,false);
         else loadLevel(level, false);
     }
 

@@ -94,7 +94,7 @@ void applySnapshot(GameState g) {
 void dealFresh(Puzzle p) {
     host.clearHintLadder(); // fresh host.attempt, fresh hint budget
     host.state = new int[p.n][p.n];
-    if (!host.dailyMode) host.restoreDrafts(); // legacy endless drafts
+    if (!host.dailyMode && !host.campaignMode) host.restoreDrafts(); // legacy endless drafts
     DraftLimit.trimExcess(host.state); // v1.13 size cap on legacy ghosts
     host.hearts = GameConfig.HEARTS_PER_ATTEMPT;
     host.catsPlaced = 0;
@@ -157,7 +157,7 @@ void loadLevel(final int lvl, boolean abandonCurrent,
     // Daily <-> Endless switches pause it (snapshot restores it).
     if (abandonCurrent && !host.dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
     host.diffPref = newDiffPref;
-    host.dailyMode = false;
+    host.dailyMode = false; host.campaignMode=false;
     host.manualPaused = false;
     host.boardDone = false;
     host.boardSolved = false;
@@ -167,7 +167,7 @@ void loadLevel(final int lvl, boolean abandonCurrent,
     host.puzzle = null;
     host.clearHintLadder(); // outgoing snapshot already persisted
     host.undoStack.clear();
-    host.prefs.edit().putBoolean("lastModeDaily", false).apply();
+    host.prefs.edit().putString("lastMode","endless").apply();
     host.updateStatus();
     host.board.invalidate();
     final GameState snapshot = host.store.savedSnapshot("savedEndless");
@@ -228,6 +228,26 @@ static int yesterdayInt() {
     cal.add(java.util.Calendar.DAY_OF_YEAR, -1);
     return dateInt(cal);
 }
+void loadCampaign(int lvl, boolean abandonCurrent) {
+    if (host.finishing) return;
+    final int generation=++host.loadGeneration;
+    host.persistGameState();
+    if (abandonCurrent && host.campaignMode && lvl!=host.campaignLevel) recordAttempt(Stats.RESULT_ABANDONED);
+    host.campaignLevel=Campaign.clampLevel(Math.min(lvl,host.campaignUnlocked));
+    host.dailyMode=false; host.campaignMode=true; host.manualPaused=false;
+    host.boardDone=false; host.boardSolved=false; host.boardRestarts=0;
+    host.generating=true; host.puzzle=null; host.clearHintLadder(); host.undoStack.clear();
+    host.prefs.edit().putString("lastMode","campaign").apply(); host.store.persistCampaign();
+    host.updateStatus(); host.board.invalidate();
+    final GameState snapshot=host.store.savedSnapshot("savedCampaign");
+    final boolean resume=snapshot!=null&&snapshot.campaignMode&&snapshot.campaignLevel==host.campaignLevel;
+    final int level=host.campaignLevel;
+    host.genPool.execute(() -> { final Puzzle p=Campaign.boardFor(level);
+        host.ui.post(() -> { if(generation!=host.loadGeneration)return; host.puzzle=p;host.generating=false;
+            if(resume&&snapshot.n==p.n)applySnapshot(snapshot);else dealFresh(p);
+            host.save();host.persistGameState();host.updateStatus();host.updateDraftUi();host.board.invalidate();
+            if(host.boardDone&&!host.boardSolved)lose(); }); });
+}
 void loadDaily() { loadDaily(true); }
 void loadDaily(boolean abandonCurrent) {
     if (host.finishing) return; // cascade first (under ~2s)
@@ -235,7 +255,7 @@ void loadDaily(boolean abandonCurrent) {
     host.persistGameState();
     if (abandonCurrent && host.dailyMode) recordAttempt(Stats.RESULT_ABANDONED);
     host.boardRestarts = 0;
-    host.dailyMode = true;
+    host.dailyMode = true; host.campaignMode=false;
     host.manualPaused = false;
     host.boardDone = false;
     host.boardSolved = false;
@@ -244,7 +264,7 @@ void loadDaily(boolean abandonCurrent) {
     host.puzzle = null;
     host.clearHintLadder(); // outgoing snapshot already persisted
     host.undoStack.clear();
-    host.prefs.edit().putBoolean("lastModeDaily", true).apply();
+    host.prefs.edit().putString("lastMode","daily").apply();
     host.updateStatus();
     host.board.invalidate();
     final int dateInt = host.dailyDateInt;
@@ -692,7 +712,10 @@ void win() {
     host.clearHintLadder();
     host.boardDone = true;
     host.boardSolved = true;
-    if (!host.dailyMode) { /* Endless: no stats/continuity (v1.30) */ }
+    if (host.campaignMode) { int stars=Campaign.starsFor(host.attempt.isClean(),host.attempt.hints,host.attempt.heartsLost);
+        host.campaignStars[host.campaignLevel]=Math.max(host.campaignStars[host.campaignLevel],stars);
+        host.campaignUnlocked=Math.max(host.campaignUnlocked,Math.min(Campaign.TOTAL_LEVELS,host.campaignLevel+1));
+        host.completed++; host.store.persistCampaign(); }
     else if (host.prefs.getInt("lastDailyDone", 0) != host.dailyDateInt) {
         int streak = GameState.nextDailyStreak(
                 host.prefs.getInt("dailyStreak", 0),
@@ -716,14 +739,14 @@ void resetAttempt() {
     host.recordOutcome = null; // no record judged for this host.board yet
 }
 void recordAttempt(int result) {
-    if (!host.dailyMode) { host.attempt.recorded = true; return; } // Endless stat-free
+    if (!host.dailyMode && !host.campaignMode) { host.attempt.recorded = true; return; } // Endless stat-free
     if (host.puzzle == null || !host.attempt.shouldRecord(result, host.timer.elapsedMs))
         return;
     boolean clean = result == Stats.RESULT_SOLVED && host.attempt.isClean();
     long now = System.currentTimeMillis();
     Stats.Record r = new Stats.Record(now,
-            host.dailyMode ? "daily" : "endless",
-            host.dailyMode ? host.dailyDateInt : (int) Math.min(Integer.MAX_VALUE, host.endlessIndex),
+            host.dailyMode ? "daily" : host.campaignMode ? "campaign" : "endless",
+            host.dailyMode ? host.dailyDateInt : host.campaignMode ? host.campaignLevel : (int) Math.min(Integer.MAX_VALUE, host.endlessIndex),
             host.puzzle.n, host.puzzle.grade(), result,
             host.timer.elapsedMs, host.timer.parMs, host.attempt.heartsLost, host.attempt.hints,
             host.attempt.drafts, host.attempt.strikes, host.boardRestarts, clean,

@@ -224,7 +224,16 @@ subject to the started-attempt rule (§11.1).
   replayable, and discarding records the attempt as abandoned
   only if it had started (§11.4). Restart keeps the same board (§5).
 
-### 4.4 Zen
+### 4.4 Campaign
+
+120 deterministic levels (v1.31): size bands of 20 (5x5 to 10x10),
+grade preference rising within/across bands, level numbers shown
+in Campaign only, solving unlocks next, stars per level
+(clean=3), retry same board, separate saved slot, stats tracked.
+Clearing stats wipes campaign progress/unlocked/stars. Menu mode
+selector: Daily / Endless / Campaign.
+
+### 4.5 Zen
 
 Zen is a modifier toggled in Settings (default **off**). In Zen:
 

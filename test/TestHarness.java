@@ -8,6 +8,7 @@ import com.pawdoku.app.UndoStack;
 import com.pawdoku.app.AttemptTracker;
 import com.pawdoku.app.GameState;
 import com.pawdoku.app.EndlessRng;
+import com.pawdoku.app.Campaign;
 import com.pawdoku.app.DragStroke;
 import com.pawdoku.app.DraftLimit;
 import com.pawdoku.app.ScreenAwake;
@@ -2386,6 +2387,18 @@ public class TestHarness {
             GameState back=GameState.decode(g.encode());
             if(back==null||back.boardSeed!=123456789L||back.boardIndex!=77){System.out.println("FAIL gamestate v8");failures++;}
             System.out.println("endless rng tests done");
+        }
+        { // Campaign v1.31
+            if(Campaign.sizeFor(1)!=5||Campaign.sizeFor(120)!=10||Campaign.gradePrefFor(1)!=1||Campaign.gradePrefFor(120)!=6){System.out.println("FAIL campaign ramp");failures++;}
+            Puzzle a=Campaign.boardFor(41),b=Campaign.boardFor(41);
+            if(a.boardHash()!=b.boardHash()){System.out.println("FAIL campaign deterministic");failures++;}
+            int[] st=new int[Campaign.TOTAL_LEVELS+1];st[3]=3;st[120]=1;
+            int[] back=Campaign.decodeStars(Campaign.encodeStars(st));
+            if(back[3]!=3||back[120]!=1||Campaign.starsFor(true,0,0)!=3){System.out.println("FAIL campaign stars");failures++;}
+            GameState g=new GameState();g.n=7;g.state=new int[7][7];g.campaignMode=true;g.campaignLevel=42;
+            GameState gb=GameState.decode(g.encode());
+            if(gb==null||!gb.campaignMode||gb.campaignLevel!=42){System.out.println("FAIL gamestate v9");failures++;}
+            System.out.println("campaign tests done");
         }
         System.out.println(failures == 0 ? "ALL TESTS PASSED" : failures + " FAILURES");
         if (failures > 0) System.exit(1);

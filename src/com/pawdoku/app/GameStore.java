@@ -28,7 +28,7 @@ void save() {
             .apply();
 }
 String timerKey() {
-    return host.dailyMode ? "daily" + host.dailyDateInt : "e" + host.endlessSeed + ":" + host.diffPref;
+    return host.dailyMode ? "daily" + host.dailyDateInt : host.campaignMode ? "campaign"+host.campaignLevel : "e" + host.endlessSeed + ":" + host.diffPref;
 }
 void saveTimerState() {
     if (host.puzzle == null || host.boardDone) return;
@@ -51,15 +51,15 @@ void restoreTimerState() {
     if (host.activityResumed && host.dialogDepth == 0 && !host.manualPaused) host.timer.resume(now);
 }
 String snapshotKey() {
-    return host.dailyMode ? "savedDaily" : "savedEndless";
+    return host.dailyMode ? "savedDaily" : host.campaignMode ? "savedCampaign" : "savedEndless";
 }
 public void persistGameState() {
     if (host.puzzle == null || host.state == null) {
-        host.prefs.edit().putBoolean("lastModeDaily", host.dailyMode).apply();
+        host.prefs.edit().putString("lastMode",host.dailyMode?"daily":host.campaignMode?"campaign":"endless").apply();
         return;
     }
     GameState g = new GameState();
-    g.dailyMode = host.dailyMode;
+    g.dailyMode = host.dailyMode; g.campaignMode=host.campaignMode; g.campaignLevel=host.campaignLevel;
     g.level = host.level;
     g.diffPref = host.diffPref;
     g.dailyDateInt = host.dailyDateInt;
@@ -103,7 +103,7 @@ public void persistGameState() {
     g.dailyAlgo = host.dailyAlgo; g.boardSeed=host.endlessSeed; g.boardIndex=host.endlessIndex;
     g.undoEntries.addAll(host.undoStack.entriesOldestFirst());
     host.prefs.edit().putString(snapshotKey(), g.encode())
-            .putBoolean("lastModeDaily", host.dailyMode).apply();
+            .putString("lastMode",host.dailyMode?"daily":host.campaignMode?"campaign":"endless").apply();
 }
 GameState savedSnapshot(String key) {
     return GameState.decode(host.prefs.getString(key, null));
@@ -122,7 +122,7 @@ void recordAbandonedSnapshot(GameState g) {
     persistStats();
 }
 void saveDrafts() {
-    if (host.puzzle == null || host.state == null || host.dailyMode) return;
+    if (host.puzzle == null || host.state == null || host.dailyMode || host.campaignMode) return;
     StringBuilder sb = new StringBuilder();
     sb.append(host.endlessSeed).append(':').append(host.diffPref);
     for (int r = 0; r < host.puzzle.n; r++)
@@ -156,6 +156,7 @@ void persistPersonalBests() {
             host.personalBests.encode()).apply();
 }
 void persistEndlessRng(){host.prefs.edit().putLong("endlessMasterSeed",host.endlessRng.masterSeed).putLong("endlessNextIndex",host.endlessRng.nextIndex).putString("endlessSeen",host.endlessRng.encodeSeen()).apply();}
+void persistCampaign(){host.prefs.edit().putInt("campaignLevel",host.campaignLevel).putInt("campaignUnlocked",host.campaignUnlocked).putString("campaignStars",Campaign.encodeStars(host.campaignStars)).apply();}
 void persistStats() {
     host.prefs.edit().putString("statsAgg", host.stats.encode()).apply();
 }

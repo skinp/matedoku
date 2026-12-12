@@ -83,7 +83,7 @@ void showCompletion() {
     col.addView(host.sheets.brandHeader(head));
 
     TextView headline = new TextView(host);
-    headline.setText(host.dailyMode ? "Daily solved!" : "Solved!");
+    headline.setText(host.dailyMode ? "Daily solved!" : host.campaignMode ? "Level "+host.campaignLevel+" solved! "+Campaign.starsLabel(host.campaignStars[host.campaignLevel]) : "Solved!");
     headline.setTextSize(26);
     headline.setTypeface(Typeface.DEFAULT_BOLD);
     headline.setTextColor(INK);
@@ -218,9 +218,10 @@ void showCompletion() {
         actions.addView(completionButton("Done", false, v -> {
             if (holder[0] != null) holder[0].dismiss();
         }));
-        actions.addView(completionButton("New puzzle", true, v -> {
+        actions.addView(completionButton(host.campaignMode?"Next level":"New puzzle", true, v -> {
             if (holder[0] != null) holder[0].dismiss();
-            host.loadLevel(host.level + 1);
+            if(host.campaignMode)host.loadCampaign(Math.min(Campaign.TOTAL_LEVELS,host.campaignLevel+1),false);
+            else host.loadLevel(host.level + 1);
         }));
     }
     col.addView(actions);
@@ -236,8 +237,7 @@ void confirmResetStats() {
                     + "• Aggregates, mastery, and time-vs-par\n"
                     + "• Solve and daily streaks\n"
                     + "• Milestones and solved totals\n\n"
-                    + "Kept: the current board, your progress, "
-                    + "and all settings/preferences.\n\n"
+                    + "Kept: current board and settings. Campaign progress wiped.\n\n"
                     + "This cannot be undone.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Reset stats", (d, w) -> resetStats()));
@@ -251,7 +251,8 @@ void resetStats() {
     host.personalBests.reset();
     host.recordOutcome = null;
     host.completed = 0;
-    host.endlessRng.reset(new java.security.SecureRandom().nextLong()); host.store.persistEndlessRng(); // only repeat path
+    host.endlessRng.reset(new java.security.SecureRandom().nextLong()); host.store.persistEndlessRng();
+    host.campaignLevel=1;host.campaignUnlocked=1;host.campaignStars=new int[Campaign.TOTAL_LEVELS+1];host.store.persistCampaign();host.prefs.edit().remove("savedCampaign").apply();
     SharedPreferences.Editor editor = host.prefs.edit();
     for (String key : Stats.RESET_PREF_KEYS) editor.remove(key);
     // Store an explicit empty aggregate (rather than leaving the key

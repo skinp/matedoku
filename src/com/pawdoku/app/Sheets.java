@@ -395,19 +395,17 @@ void showGameSheet() {
               + String.format(java.util.Locale.US, "%02d-%02d",
                     host.dailyDateInt / 100 % 100, host.dailyDateInt % 100)
               + " \u00B7 streak " + host.effectiveDailyStreak()
+: host.campaignMode ? "Campaign \u00B7 Level "+host.campaignLevel+" / "+Campaign.TOTAL_LEVELS+" \u00B7 "+Campaign.starsLabel(host.campaignStars[host.campaignLevel])
             : "Endless \u00B7 random, no stats";
     col.addView(brandHeader(head));
 
     col.addView(sectionLabel("MODE"));
-    choiceRow(col, new String[]{"Daily", "Endless"},
-            host.dailyMode ? 0 : 1, pos -> {
-                if (pos == 0 && !host.dailyMode) {
-                    if (holder[0] != null) holder[0].dismiss();
-                    host.loadDaily(false);
-                } else if (pos == 1 && host.dailyMode) {
-                    if (holder[0] != null) holder[0].dismiss();
-                    host.loadLevel(host.level, false);
-                }
+    choiceRow(col, new String[]{"Daily", "Endless", "Campaign"},
+            host.dailyMode ? 0 : host.campaignMode ? 2 : 1, pos -> {
+                if (holder[0] != null) holder[0].dismiss();
+                if (pos == 0 && !host.dailyMode) host.loadDaily(false);
+                else if (pos == 1 && (host.dailyMode||host.campaignMode)) host.loadLevel(host.level, false);
+                else if (pos == 2 && !host.campaignMode) host.loadCampaign(host.campaignLevel,false);
             });
 
     col.addView(sectionLabel("BOARD"));
@@ -448,7 +446,7 @@ void showGameSheet() {
                 });
     }
 
-    if (!host.dailyMode) {
+    if (!host.dailyMode && !host.campaignMode) {
         // New-grid staging (v1.20): chips only stage size +
         // difficulty; the current host.board is untouched until
         // Create applies both and deals. Closing the sheet
@@ -502,6 +500,12 @@ void showGameSheet() {
         createRow.addView(createBtn[0]);
         col.addView(createRow);
         refreshCreate.run();
+    }
+    if (host.campaignMode) {
+        col.addView(sectionLabel("CAMPAIGN LEVEL"));
+        helperText(col,"Level "+host.campaignLevel+" of "+Campaign.TOTAL_LEVELS+" \u00B7 unlocked to "+host.campaignUnlocked+" \u00B7 stars "+Campaign.starsLabel(host.campaignStars[host.campaignLevel]));
+        if (host.campaignLevel>1) actionRow(col,IconView.RESTART,"Previous level","Level "+(host.campaignLevel-1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel-1,true);});
+        if (host.campaignLevel<host.campaignUnlocked) actionRow(col,IconView.PLAY,"Next level","Level "+(host.campaignLevel+1),v->{if(holder[0]!=null)holder[0].dismiss();host.loadCampaign(host.campaignLevel+1,true);});
     }
     closeFooter(col, holder);
     holder[0] = host.showPausedDialog(new AlertDialog.Builder(host)
