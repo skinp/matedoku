@@ -97,6 +97,7 @@ public class MainActivity extends Activity implements BoardView.Host {
     // remain the step-3 reveal glow only.
     LinearLayout hintBanner;
     TextView hintBannerText;
+    TextView hintBannerDots; // stage indicator ‹ ● ○ ○ ›
     int hintStep, hintTechnique;
     int hintTargetR = -1, hintTargetC = -1;
     String hintKey;
@@ -404,14 +405,50 @@ public class MainActivity extends Activity implements BoardView.Host {
                 ? hintTexts[hintStep - 1]
                 : HintLadder.explain(hintTechnique, hintKey,
                         hintStep);
-        if (!zen && hintStep < 3)
-            text += "  Tap Hint again to escalate (free).";
+        if (hintStep < 3)
+            text += "  Swipe left on this bubble for the next"
+                    + " stage (free), or tap Hint.";
+        if (hintStep > 1)
+            text += "  Swipe right to go back.";
         hintBannerText.setText(text);
-        hintBanner.setContentDescription(text);
+        if (hintBannerDots != null) {
+            StringBuilder dots = new StringBuilder();
+            dots.append(hintStep > 1 ? "\u2039  " : "    ");
+            for (int i = 1; i <= 3; i++)
+                dots.append(i == hintStep ? "\u25CF " : "\u25CB ");
+            dots.append(hintStep < 3 ? " \u203A" : "");
+            hintBannerDots.setText(dots.toString().trim());
+        }
+        hintBanner.setContentDescription(text + " Hint stage "
+                + hintStep + " of 3. Swipe left or right on the"
+                + " bubble to change stage.");
         hintBanner.setVisibility(View.VISIBLE);
         updateFinishMargins();
         // No timeout (v1.29): stays until X / board tap / explicit
         // dismissal, however long the deduction takes to read.
+    }
+
+    /**
+     * Bubble swipe (v1.54): move within the paid ladder only.
+     * Board visuals follow the stage (highlight steps 1-2,
+     * rings step 2, glow step 3); clamped, no wrap, no charge,
+     * never dismisses. Masks for both stages are retained by
+     * applyHintStep/applySnapshot so swiping back is exact.
+     */
+    void swipeHintStage(int dir) {
+        if (hintStep <= 0 || boardDone) return;
+        int next = HintPolicy.clampStep(hintStep + dir);
+        if (next == hintStep) return; // at a bound: stay put
+        hintStep = next;
+        hintR = hintStep >= 3 ? hintTargetR : -1;
+        hintC = hintStep >= 3 ? hintTargetC : -1;
+        showHintBanner();
+        if (board != null) {
+            board.invalidate();
+            board.announceForAccessibility(
+                    "Hint stage " + hintStep + " of 3");
+        }
+        persistGameState();
     }
 
     boolean hintOverlayVisible() {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.54 (versionCode 55) — 2026-12-13
+
+- Hint bubble taller: more vertical padding, 15sp text at 1.3
+  line spacing, up to 6 lines, min height — chain text reads
+  without crowding or clipping.
+- Swipe left/right on the hint bubble only to move between the
+  three ladder stages (Nudge / Chain / Do this), clamped at the
+  ends with dot + arrow indicator; board visuals follow the
+  stage. Free within the paid ladder; ✕ close, board-tap
+  dismissal and no-timeout unchanged.
+
 ## 1.53 (versionCode 54) — 2026-12-12
 
 - Portrait-only: MainActivity locked to portrait orientation;

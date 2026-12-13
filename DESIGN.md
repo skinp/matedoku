@@ -407,6 +407,19 @@ Hints are a **ladder**, not a one-tap reveal, on their own budget,
   ghosts and exits Draft first, so the overlays never stack.
   Dismissal keeps the paid ladder identity, so re-tapping Hint
   escalates free.
+- **Hint bubble** (v1.54): tall, roomy card — generous vertical
+  padding, 15sp text at 1.3 line spacing, up to 6 lines, min
+  height, no clipping. **Swipe left/right on the bubble only**
+  moves between the three ladder stages (left = next, right =
+  previous), clamped at stages 1 and 3 with no wrap; a dot
+  indicator (`‹ ● ○ ○ ›`, arrows absent at bounds) shows the
+  stage. Board visuals follow the displayed stage (highlight
+  steps 1–2, rings step 2, glow step 3), so both stage masks
+  are retained for the ladder's life and persisted. Swiping is
+  free within the paid ladder (one credit bought all stages),
+  needs a mostly-horizontal gesture past ~48dp, and can never
+  dismiss the hint or reach the board as a move. Tapping Hint
+  still escalates the same ladder free.
 - Hint usage (ladders used) is recorded in stats; a solve using
   **any** hint step is not a clean solve (§11.2).
 - Hint is unavailable while generating, on a done/locked board, or
@@ -883,9 +896,11 @@ Top to bottom, portrait:
    mauve dashed frame (3.5pt, dash 12/8, inset 2.5pt, radius 10pt)
    around the whole board. Manual pause veils the board (§6.6).
    While generating, the board area shows "Generating…".
-6. **Hint banner** (when a ladder step is showing) and the
-   **Finish it pill** (when available) float above the action bar —
-   appearing/disappearing must never shift the board or controls.
+6. **Hint banner** (when a ladder step is showing; tall bubble
+   with stage dots, swipe left/right on it to change stage,
+   §6.2) and the **Finish it pill** (when available) float above
+   the action bar — appearing/disappearing must never shift the
+   board or controls.
 7. **Bottom action row near the bottom:** **Undo / Hint / Draft**
    only (plus the contextual Clear button while ghosts exist).
    Leftover height splits 45/55 between info→strip and

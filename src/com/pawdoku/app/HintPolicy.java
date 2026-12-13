@@ -32,6 +32,26 @@ public final class HintPolicy {
     public static final int BUDGET_EXHAUSTED = 4; // new ladder, no credit
     public static final int USE_CREDIT = 5;       // new ladder, 1 credit
 
+    /**
+     * Bubble swipe (v1.54): swiping left/right on the hint
+     * bubble only moves between the paid ladder's stages.
+     * Left = next stage, right = previous; clamped at 1..3,
+     * never wraps, never charges (one credit bought the ladder).
+     * Returns +1 / -1, or 0 when the gesture is not a clear
+     * mostly-horizontal swipe past the threshold.
+     */
+    public static int swipeDirection(float dx, float dy,
+                                     float threshold) {
+        if (Math.abs(dx) < threshold) return 0;
+        if (Math.abs(dx) <= 1.5f * Math.abs(dy)) return 0;
+        return dx < 0 ? 1 : -1;
+    }
+
+    /** Stage after a swipe delta, clamped to 1..3 (no wrap). */
+    public static int clampStep(int step) {
+        return Math.max(1, Math.min(3, step));
+    }
+
     /** Credits left; legacy over-budget counts clamp to 0. */
     public static int hintsLeft(int hintsUsed) {
         return Math.max(0, BUDGET - Math.max(0, hintsUsed));

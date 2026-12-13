@@ -52,8 +52,15 @@ void applySnapshot(GameState g) {
         // Recompute ladder texts for the restored deduction.
         HintLadder.Deduction d = HintLadder.find(host.puzzle.region,
                 host.puzzle.solutionCol, host.state);
-        if (d != null && d.key.equals(host.hintKey))
+        if (d != null && d.key.equals(host.hintKey)) {
             host.hintTexts = new String[]{d.lookAt, d.chain, d.action};
+            // Refresh both stage masks for bubble swipe; glow
+            // follows the restored stage.
+            host.hintHighlight = maskOf(d.highlight);
+            host.hintStep2 = maskOf(d.step2Cells);
+            host.hintR = host.hintStep >= 3 ? host.hintTargetR : -1;
+            host.hintC = host.hintStep >= 3 ? host.hintTargetC : -1;
+        }
         host.showHintBanner();
     }
     else host.hideHintBanner();
@@ -457,7 +464,10 @@ void applyHintStep(HintLadder.Deduction d, int step) {
     host.hintTargetR = d.targetR;
     host.hintTargetC = d.targetC;
     host.hintHighlight = maskOf(d.highlight);
-    host.hintStep2 = step >= 2 ? maskOf(d.step2Cells) : null;
+    // Always retain the step-2 mask (BoardView only draws it at
+    // step 2) so bubble swipe can move 1->2->3 and back, and so
+    // the persisted ladder always carries both masks.
+    host.hintStep2 = maskOf(d.step2Cells);
     host.hintR = step >= 3 ? d.targetR : -1;
     host.hintC = step >= 3 ? d.targetC : -1;
     host.hintTexts = new String[]{d.lookAt, d.chain, d.action};

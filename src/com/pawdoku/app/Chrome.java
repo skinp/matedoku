@@ -146,21 +146,59 @@ void buildUi() {
     // bar (above the Finish pill when both show), so the
     // step text persists while the highlight is studied.
     host.hintBanner = new LinearLayout(host);
-    host.hintBanner.setOrientation(LinearLayout.HORIZONTAL);
-    host.hintBanner.setGravity(Gravity.CENTER_VERTICAL);
+    host.hintBanner.setOrientation(LinearLayout.VERTICAL);
     // Taller bubble (v1.54): generous vertical padding + min
     // height so multi-line chain text reads without crowding.
-    host.hintBanner.setPadding(host.dp(16), host.dp(14), host.dp(6), host.dp(14));
-    host.hintBanner.setMinimumHeight(host.dp(88));
+    host.hintBanner.setPadding(host.dp(16), host.dp(14), host.dp(6), host.dp(10));
+    host.hintBanner.setMinimumHeight(host.dp(96));
     host.hintBanner.setBackground(host.sheets.rounded(MANTLE, 14, SURFACE1));
     host.hintBanner.setElevation(host.dp(6));
     host.hintBanner.setVisibility(View.GONE);
+    // Swipe left/right ON THE BUBBLE ONLY moves between the
+    // three ladder stages (v1.54). The banner consumes its own
+    // touches, so a swipe can never reach the board (no move,
+    // no dismissal); the ✕ child keeps its own click.
+    host.hintBanner.setOnTouchListener(new View.OnTouchListener() {
+        float downX, downY;
+        @Override public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getX(); downY = e.getY();
+                    v.animate().cancel();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - downX;
+                    float follow = Math.max(-host.dp(24),
+                            Math.min(host.dp(24), dx / 3f));
+                    v.setTranslationX(follow);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float dx = e.getX() - downX;
+                    float dy = e.getY() - downY;
+                    v.animate().translationX(0f).setDuration(140).start();
+                    int dir = HintPolicy.swipeDirection(dx, dy,
+                            host.dp(48));
+                    if (dir != 0) host.swipeHintStage(dir);
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().translationX(0f).setDuration(140).start();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    });
+    LinearLayout hintRow = new LinearLayout(host);
+    hintRow.setOrientation(LinearLayout.HORIZONTAL);
+    hintRow.setGravity(Gravity.CENTER_VERTICAL);
     host.hintBannerText = new TextView(host);
     host.hintBannerText.setTextSize(15);
     host.hintBannerText.setTextColor(INK);
     host.hintBannerText.setLineSpacing(0f, 1.3f);
     host.hintBannerText.setMaxLines(6);
-    host.hintBanner.addView(host.hintBannerText,
+    hintRow.addView(host.hintBannerText,
             new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
     TextView hintClose = new TextView(host);
@@ -172,8 +210,24 @@ void buildUi() {
     hintClose.setClickable(true);
     hintClose.setFocusable(true);
     hintClose.setOnClickListener(v -> host.clearAllOverlays());
-    host.hintBanner.addView(hintClose,
+    hintRow.addView(hintClose,
             new LinearLayout.LayoutParams(host.dp(44), host.dp(44)));
+    host.hintBanner.addView(hintRow,
+            new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+    // Stage dots: ‹ ● ○ ○ ›, arrows dim at the bounds.
+    host.hintBannerDots = new TextView(host);
+    host.hintBannerDots.setTextSize(13);
+    host.hintBannerDots.setTextColor(SUBTEXT);
+    host.hintBannerDots.setGravity(Gravity.CENTER);
+    host.hintBannerDots.setPadding(0, host.dp(6), host.dp(10), 0);
+    host.hintBannerDots.setImportantForAccessibility(
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    host.hintBanner.addView(host.hintBannerDots,
+            new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
     FrameLayout.LayoutParams bannerLp = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT);

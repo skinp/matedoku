@@ -2301,6 +2301,20 @@ public class TestHarness {
                     || !OverlayPolicy.bannerTapClearsAll(true, false, 1)
                     || OverlayPolicy.bannerTapClearsAll(true, false, 0)
                     || OverlayPolicy.bannerTapClearsAll(false, true, 1)) { System.out.println("FAIL overlay banner tap"); failures++; }
+            // Bubble swipe (v1.54): left=next, right=prev, clamp
+            // 1..3 no wrap, mostly-horizontal past threshold only.
+            if (HintPolicy.swipeDirection(-80, 5, 48) != 1
+                    || HintPolicy.swipeDirection(80, -5, 48) != -1
+                    || HintPolicy.swipeDirection(-30, 0, 48) != 0
+                    || HintPolicy.swipeDirection(-80, 80, 48) != 0
+                    || HintPolicy.swipeDirection(0, -90, 48) != 0) {
+                System.out.println("FAIL hint swipe direction"); failures++;
+            }
+            if (HintPolicy.clampStep(0) != 1 || HintPolicy.clampStep(1) != 1
+                    || HintPolicy.clampStep(2) != 2 || HintPolicy.clampStep(3) != 3
+                    || HintPolicy.clampStep(4) != 3) {
+                System.out.println("FAIL hint swipe clamp"); failures++;
+            }
             System.out.println("overlay policy tests done");
         }
 
