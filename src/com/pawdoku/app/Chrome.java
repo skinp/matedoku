@@ -148,14 +148,18 @@ void buildUi() {
     host.hintBanner = new LinearLayout(host);
     host.hintBanner.setOrientation(LinearLayout.HORIZONTAL);
     host.hintBanner.setGravity(Gravity.CENTER_VERTICAL);
-    host.hintBanner.setPadding(host.dp(14), host.dp(6), host.dp(6), host.dp(6));
+    // Taller bubble (v1.54): generous vertical padding + min
+    // height so multi-line chain text reads without crowding.
+    host.hintBanner.setPadding(host.dp(16), host.dp(14), host.dp(6), host.dp(14));
+    host.hintBanner.setMinimumHeight(host.dp(88));
     host.hintBanner.setBackground(host.sheets.rounded(MANTLE, 14, SURFACE1));
     host.hintBanner.setElevation(host.dp(6));
     host.hintBanner.setVisibility(View.GONE);
     host.hintBannerText = new TextView(host);
-    host.hintBannerText.setTextSize(14);
+    host.hintBannerText.setTextSize(15);
     host.hintBannerText.setTextColor(INK);
-    host.hintBannerText.setMaxLines(4);
+    host.hintBannerText.setLineSpacing(0f, 1.3f);
+    host.hintBannerText.setMaxLines(6);
     host.hintBanner.addView(host.hintBannerText,
             new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
