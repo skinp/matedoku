@@ -1529,8 +1529,11 @@ Also persisted: completed count, stats aggregates + history log
 (§11), personal bests (§11.3), daily streak / best streak /
 last-daily-done date, and the three board snapshots (§14.2). Storage
 is app-private on-device storage only (Android `SharedPreferences`
-file `pawdoku`; iOS `UserDefaults`/app container equivalent).
-Uninstalling deletes everything. **Global settings win over snapshot
+file `matedoku`; iOS `UserDefaults`/app container equivalent).
+Android package is `com.matedoku.app` (v1.55). The package rename
+created a new Android app identity that installs beside the old
+app; progress migrates by Settings export in the old install and
+import in the new one. Uninstalling deletes everything. **Global settings win over snapshot
 copies on restore:** a setting changed in one mode must not revert
 when switching back.
 
@@ -1910,7 +1913,7 @@ Matedoku is released under the **MIT License**, copyright
 **Patrick Pelletier**. See [LICENSE](LICENSE).
 
 > Matedoku is an original, independent implementation. It is **not
-> affiliated with, endorsed by, or connected to** Meowdoku, Pawdoku,
+> affiliated with, endorsed by, or connected to** Meowdoku,
 > LinkedIn Queens, or their respective owners. All code and artwork
 > in this project are original; any resemblance is limited to the
 > shared rules of the placement-puzzle genre (one piece per row,

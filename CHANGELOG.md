@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.55 (versionCode 56) — 2026-12-13
+
+- Android package renamed to `com.matedoku.app`; source tree is
+  now `src/com/matedoku/app/` and the SharedPreferences file is
+  `matedoku`. This is a new Android app identity: it installs
+  beside the old app and progress does not carry automatically —
+  export progress in the old install, import it in the new one,
+  then uninstall the old app.
+
 ## 1.54 (versionCode 55) — 2026-12-13
 
 - Hint bubble taller: more vertical padding, 15sp text at 1.3
@@ -100,7 +109,7 @@ stats, settings and saved boards after a reinstall.
 
 ## 1.40 (versionCode 41) — 2026-12-11
 
-Android Auto Backup rules: pawdoku SharedPreferences
+Android Auto Backup rules: matedoku SharedPreferences
 included in cloud backup and device transfer, so a
 reinstall on the same Google account can restore progress.
 
@@ -642,9 +651,9 @@ as noted. See `docs/CODE-REVIEW-2026-12-11.md` for the summarized review.
 
 ## 1.1 (versionCode 2)
 
-- Renamed Pawdoku → **Matedoku**; Catppuccin Frappé theme.
+- **Matedoku** name and Catppuccin Frappé theme.
 
 ## 1.0 (versionCode 1)
 
-- Initial release as Pawdoku: daily + endless placement puzzle, 3 hearts,
+- Initial release: daily + endless placement puzzle, 3 hearts,
   Zen mode, fully offline with zero permissions.

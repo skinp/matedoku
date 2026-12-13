@@ -222,9 +222,9 @@ a SHA-256 checksum and publishes a GitHub Release
 ## Project layout
 
 ```
-AndroidManifest.xml          package com.pawdoku.app, minSdk 24, targetSdk 34
+AndroidManifest.xml          package com.matedoku.app, minSdk 24, targetSdk 34
 build.sh / test.sh           manual build + JVM test harness (no Gradle)
-src/com/pawdoku/app/         app source (plain Java)
+src/com/matedoku/app/         app source (plain Java)
   MainActivity.java          UI: board, sheets, icons (the big one)
   Puzzle.java                generation, grading, par, daily seeding + grade ramp
   GameState.java             dual-slot save/restore, daily lock + streaks
@@ -253,8 +253,9 @@ docs/CODE-REVIEW-2026-12-11.md  summarized code-review notes (v1.11, v1.12 note)
 .github/workflows/           CI (tests + debug APK) and tag releases
 ```
 
-(The package name `com.pawdoku.app` predates the Matedoku name and is kept
-so existing installs keep their data across updates.)
+(Package renamed to `com.matedoku.app` in v1.55; that is a new
+Android app identity, so export progress from the old install and
+import it into the new one.)
 
 ## Contributing
 
@@ -279,7 +280,7 @@ MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Patrick Pelletier.
 ## Disclaimer
 
 Matedoku is an original, independent implementation. It is **not
-affiliated with, endorsed by, or connected to** Meowdoku, Pawdoku,
+affiliated with, endorsed by, or connected to** Meowdoku,
 LinkedIn Queens, or their respective owners. All code and artwork in
 this project are original; any resemblance is limited to the shared
 rules of the placement-puzzle genre (one piece per row, column, and

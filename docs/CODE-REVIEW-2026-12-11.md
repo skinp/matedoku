@@ -2,7 +2,7 @@
 
 Summarized from the full internal review notes of the same date. Scope:
 plain Java, no Gradle/AndroidX/dependencies, manual
-aapt2+javac+d8+zipalign+apksigner build, package `com.pawdoku.app`,
+aapt2+javac+d8+zipalign+apksigner build, package `com.matedoku.app`,
 minSdk 24, zero permissions, fully offline. The review took the app from
 v1.10 (versionCode 11) to **v1.11 (versionCode 12)**. Gameplay, grades,
 par, daily seeding, stats format, preference keys, and UI layout were

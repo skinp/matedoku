@@ -14,7 +14,7 @@
 **Status:** Draft 0.6 — historical (2026-12-11, updated for Android v1.16; superseded by DESIGN.md, repo code now v1.18)
 **Scope:** Game rules, grading, par times, daily seeding, stats, and UI parity
 for the Matedoku Android app and the Matedoku web app (in-app Space).
-**Reference implementation:** Android (`src/com/pawdoku/app/` in this repo,
+**Reference implementation:** Android (`src/com/matedoku/app/` in this repo,
 notably `Puzzle.java`, `GameTimer.java`, `Eliminations.java`, `Stats.java`,
 `GameState.java`, `DraftLimit.java`, `ScreenAwake.java`, `AutoFinish.java`,
 `HintLadder.java`, `HintPolicy.java`, `UiSpec.java`) where this document says "Android reference". The web app is
@@ -30,7 +30,7 @@ document states the converged target, and §12 tracks the work to get there.
 
 ## 1. The game
 
-Matedoku is a Pawdoku/Meowdoku-style placement puzzle. The placed piece is a
+Matedoku is a Queens-style placement puzzle. The placed piece is a
 **Mate** (the Mate avatar head).
 
 - The board is an N×N grid divided into exactly **N colour regions**.

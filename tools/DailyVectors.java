@@ -1,9 +1,9 @@
-import com.pawdoku.app.Puzzle;
+import com.matedoku.app.Puzzle;
 import java.util.Arrays;
 
 /** Prints daily-ramp test vectors + a performance sweep.
  *  Run from the repo root after compiling src to build/test-classes:
- *  javac -d build/test-classes src/com/pawdoku/app/Puzzle.java
+ *  javac -d build/test-classes src/com/matedoku/app/Puzzle.java
  *  java -cp build/test-classes tools/DailyVectors.java */
 public class DailyVectors {
     static String regionHash(Puzzle p) {
