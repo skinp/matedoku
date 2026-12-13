@@ -474,20 +474,20 @@ public class TestHarness {
             }
             // Test vectors (DAILY-SPEC.md): first ramp week.
             Object[][] vectors = {
-                {20261214, 1, Puzzle.GRADE_EASY, 6,
-                        new int[]{3,5,1,6,0,4,2}, "f17b92a9ddc67f75"},
-                {20261215, 2, Puzzle.GRADE_HARD, 4,
-                        new int[]{3,1,6,4,0,2,5}, "647ab854f1b3bc6a"},
-                {20261216, 3, Puzzle.GRADE_EXPERT, 1,
-                        new int[]{6,0,4,1,3,5,2}, "bcf4e741de614ee9"},
+                {20261214, 1, Puzzle.GRADE_EASY, 11,
+                        new int[]{4,2,5,1,3,0,6}, "0f661d26d76ac08b"},
+                {20261215, 2, Puzzle.GRADE_MEDIUM, 17,
+                        new int[]{1,6,3,0,4,2,5}, "aa96a431aa20172b"},
+                {20261216, 3, Puzzle.GRADE_EXPERT, 2,
+                        new int[]{1,3,6,4,0,2,5}, "fa563848449eaf24"},
                 {20261217, 4, Puzzle.GRADE_EXPERT, 1,
-                        new int[]{2,0,3,6,4,1,5}, "bdbf55d8ee9a1782"},
-                {20261218, 5, Puzzle.GRADE_EXPERT, 1,
-                        new int[]{6,2,0,5,3,1,4}, "f5e052e6a7c24dc2"},
-                {20261219, 6, Puzzle.GRADE_MASTER, 1,
-                        new int[]{0,5,1,3,6,2,4}, "a0eba422c3906c3f"},
-                {20261220, 7, Puzzle.GRADE_MASTER, 6,
-                        new int[]{3,5,2,0,4,6,1}, "108abd13ba41c156"},
+                        new int[]{1,6,4,0,2,5,3}, "fe8df97d6775ea39"},
+                {20261218, 5, Puzzle.GRADE_EXPERT, 4,
+                        new int[]{4,6,3,1,5,2,0}, "6c8afd3d1edb15f5"},
+                {20261219, 6, Puzzle.GRADE_EXPERT, 1,
+                        new int[]{3,5,0,2,4,6,1}, "d0ca15a9f95b311c"},
+                {20261220, 7, Puzzle.GRADE_MASTER, 2,
+                        new int[]{0,2,5,1,4,6,3}, "bed9c8f2b8ef568c"},
             };
             for (Object[] v : vectors) {
                 Puzzle.DailyBoard b = Puzzle.forDailyDetailed(
@@ -2406,6 +2406,14 @@ public class TestHarness {
             GameState g=new GameState();g.n=7;g.state=new int[7][7];g.boardSeed=123456789L;g.boardIndex=77;
             GameState back=GameState.decode(g.encode());
             if(back==null||back.boardSeed!=123456789L||back.boardIndex!=77){System.out.println("FAIL gamestate v8");failures++;}
+            if(GameConfig.SEED_EPOCH!=2
+                    ||GameConfig.DAILY_SEED_TAG!=0x4D415445444F4B32L
+                    ||GameConfig.CAMPAIGN_SEED_TAG!=0x43414D5041494732L
+                    ||GameConfig.ENDLESS_SEED_TAG!=0x454E444C45535332L
+                    ||GameConfig.LEVEL_SEED_TAG!=0x4C4556454C4D4432L
+                    ||new EndlessRng(42,0,"").seedFor(0)
+                        !=EndlessRng.splitmix64(42L^GameConfig.ENDLESS_SEED_TAG)){
+                System.out.println("FAIL seed epoch");failures++;}
             System.out.println("endless rng tests done");
         }
         { // Campaign v1.32: 200-level ladder

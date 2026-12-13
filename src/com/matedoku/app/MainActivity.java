@@ -276,6 +276,26 @@ public class MainActivity extends Activity implements BoardView.Host {
                 ScreenAwake.DEFAULT_ENABLED);
         finishEnabled = prefs.getBoolean(AutoFinish.PREF_KEY,
                 AutoFinish.DEFAULT_ENABLED);
+        // Seed epoch 2 (v1.56): rotate every board seed. Saved
+        // slots hold marks for old-epoch boards, so drop them;
+        // Campaign unlocks/stars/bests and lastDailyDone (the
+        // solved-today lock + streak) carry over untouched.
+        // Endless gets a fresh master seed, index and seen set.
+        // Runs on first launch, upgrade, and old-backup import
+        // (import recreates the activity; old backups have no
+        // seedEpoch key, so they migrate here too).
+        if (prefs.getInt("seedEpoch", 1) < GameConfig.SEED_EPOCH) {
+            prefs.edit()
+                .remove("savedDaily").remove("savedCampaign")
+                .remove("savedEndless").remove("drafts")
+                .remove("timerStates")
+                .putLong("endlessMasterSeed",
+                        new java.security.SecureRandom().nextLong())
+                .putLong("endlessNextIndex", 0)
+                .putString("endlessSeen", "")
+                .putInt("seedEpoch", GameConfig.SEED_EPOCH)
+                .apply();
+        }
         if (!prefs.contains("endlessMasterSeed")) prefs.edit().putLong("endlessMasterSeed", new java.security.SecureRandom().nextLong()).apply();
         endlessRng = new EndlessRng(prefs.getLong("endlessMasterSeed",0), prefs.getLong("endlessNextIndex",0), prefs.getString("endlessSeen",""));
         campaignLevel=Campaign.clampLevel(prefs.getInt("campaignLevel",1)); campaignUnlocked=Math.max(1,Math.min(Campaign.TOTAL_LEVELS,prefs.getInt("campaignUnlocked",1))); campaignStars=Campaign.decodeStars(prefs.getString("campaignStars","")); campaignAttempts=Campaign.decodeInts(prefs.getString("campaignAttempts","")); campaignBestMs=Campaign.decodeInts(prefs.getString("campaignBestMs",""));

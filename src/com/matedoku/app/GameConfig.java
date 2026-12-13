@@ -69,6 +69,20 @@ public final class GameConfig {
     /** Remaining time below this reads as "low" in the chrome. */
     public static final long TIMER_LOW_MS = 30000;
 
+    // ---- seed epoch -------------------------------------------------
+    /** Board-seed epoch (v1.56): bump rotates every deterministic
+     *  board (Daily, Campaign, level boards) and forces a fresh
+     *  Endless master seed / seen set on migration. */
+    public static final int SEED_EPOCH = 2;
+    /** "MATEDOK2" ASCII: Daily seed domain tag, epoch 2. */
+    public static final long DAILY_SEED_TAG = 0x4D415445444F4B32L;
+    /** "CAMPAIG2" ASCII: Campaign seed domain tag, epoch 2. */
+    public static final long CAMPAIGN_SEED_TAG = 0x43414D5041494732L;
+    /** "ENDLESS2" ASCII: Endless stream domain tag, epoch 2. */
+    public static final long ENDLESS_SEED_TAG = 0x454E444C45535332L;
+    /** "LEVELMD2" ASCII: deterministic level-board tag, epoch 2. */
+    public static final long LEVEL_SEED_TAG = 0x4C4556454C4D4432L;
+
     // ---- daily ------------------------------------------------------
     /** First date (YYYYMMDD) dealt with the grade ramp. */
     public static final int DAILY_RAMP_START = 20261214;

@@ -9,7 +9,7 @@ the player's **local** date: `dateInt = YYYY*10000 + MM*100 + DD`.
 ### Algorithm 0 — legacy (dates before 2026-12-14)
 
 ```
-seed  = splitmix64(dateInt XOR 0x4D415445444F4B55)   # "MATEDOKU" ASCII
+seed  = splitmix64(dateInt XOR 0x4D415445444F4B32)   # "MATEDOK2" ASCII, seed epoch 2
 board = generate(7, Random(seed))
 ```
 
@@ -35,13 +35,14 @@ through the week (weekday of the local date, Mon=1 … Sun=7):
 Generate-and-test over a deterministic seed sequence:
 
 ```
-seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B55)
+seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B32)
                      + k * 0x9E3779B97F4A7C15)     for k = 0, 1, 2, …
 board(k) = generate(7, Random(seed(k))), graded by grade()
 ```
 
-`seed(0)` is the legacy seed, so a date whose legacy board already
-fits its target range keeps that exact board.
+`seed(0)` is the legacy-algorithm seed under the same epoch-2
+tag, so a date whose legacy board already fits its target range
+keeps that exact board.
 
 Acceptance, in order:
 
@@ -73,9 +74,13 @@ by `Puzzle.java`, which the web implementation must mirror.
 
 ## Upgrade / mid-day preservation
 
-- Dates before **2026-12-14** (a Monday, so the first ramp week
-  runs Mon–Sun intact) keep legacy boards exactly — including
-  today at v1.18 release (2026-12-11, Expert).
+- Seed epoch 2 (v1.56) rotated the Daily tag to `MATEDOK2`:
+  every date's board changed, legacy and ramp alike. Dates
+  before **2026-12-14** still use algorithm 0, later dates the
+  ramp, both under the epoch-2 tag.
+- On epoch migration, saved Daily/Campaign/Endless slots are
+  dropped (their marks belong to old boards); Campaign
+  unlocks/stars and the Daily solved-today lock/streak carry.
 - An in-progress or solved daily dealt under algorithm 0 keeps that
   board after upgrading, even on/after the cutoff: Android stores
   the algorithm in the board snapshot (`GameState.dailyAlgo`,
@@ -93,23 +98,23 @@ Reproduce with `tools/DailyVectors.java`.
 
 | dateInt | weekday | algo | grade | attempts | solutionCol | regionFnv |
 |---|---|---|---|---|---|---|
-| 20261211 | Fri | 0 | Expert | 1 | [3,6,4,2,0,5,1] | 2b91f8643557dc60 |
-| 20261212 | Sat | 0 | Expert | 1 | [2,0,6,3,5,1,4] | 0c785fdb006436e8 |
-| 20261213 | Sun | 0 | Master | 1 | [5,3,1,6,2,4,0] | a5d604ecc3c81a96 |
-| 20261214 | Mon | 1 | Easy | 6 | [3,5,1,6,0,4,2] | f17b92a9ddc67f75 |
-| 20261215 | Tue | 1 | Hard | 4 | [3,1,6,4,0,2,5] | 647ab854f1b3bc6a |
-| 20261216 | Wed | 1 | Expert | 1 | [6,0,4,1,3,5,2] | bcf4e741de614ee9 |
-| 20261217 | Thu | 1 | Expert | 1 | [2,0,3,6,4,1,5] | bdbf55d8ee9a1782 |
-| 20261218 | Fri | 1 | Expert | 1 | [6,2,0,5,3,1,4] | f5e052e6a7c24dc2 |
-| 20261219 | Sat | 1 | Master | 1 | [0,5,1,3,6,2,4] | a0eba422c3906c3f |
-| 20261220 | Sun | 1 | Master | 6 | [3,5,2,0,4,6,1] | 108abd13ba41c156 |
+| 20261211 | Fri | 0 | Medium | 1 | [5,2,6,1,4,0,3] | 3b1c38aafe06dfba |
+| 20261212 | Sat | 0 | Expert | 1 | [2,6,4,1,3,5,0] | 9ed2d196cdbd8fa6 |
+| 20261213 | Sun | 0 | Master | 1 | [4,0,6,1,3,5,2] | bf3330281cc40c6b |
+| 20261214 | Mon | 1 | Easy | 11 | [4,2,5,1,3,0,6] | 0f661d26d76ac08b |
+| 20261215 | Tue | 1 | Medium | 17 | [1,6,3,0,4,2,5] | aa96a431aa20172b |
+| 20261216 | Wed | 1 | Expert | 2 | [1,3,6,4,0,2,5] | fa563848449eaf24 |
+| 20261217 | Thu | 1 | Expert | 1 | [1,6,4,0,2,5,3] | fe8df97d6775ea39 |
+| 20261218 | Fri | 1 | Expert | 4 | [4,6,3,1,5,2,0] | 6c8afd3d1edb15f5 |
+| 20261219 | Sat | 1 | Expert | 1 | [3,5,0,2,4,6,1] | d0ca15a9f95b311c |
+| 20261220 | Sun | 1 | Master | 2 | [0,2,5,1,4,6,3] | bed9c8f2b8ef568c |
 
 ## Performance (desktop JVM, 52-week sweep from 2026-12-14)
 
 Generation runs on a background thread in the app. Worst weekday is
-Monday (Easy–Medium is the rarest target): max 60 attempts,
-avg 51 ms, max 249 ms per daily over 52 Mondays. Sunday (Master
-only): max 16 attempts, avg 25 ms, max 167 ms. All other weekdays
+Monday (Easy–Medium is the rarest target): max 35 attempts,
+avg 34 ms, max 211 ms per daily over 52 Mondays. Sunday (Master
+only): max 10 attempts, avg 16 ms, max 52 ms. All other weekdays
 ≤ 8 attempts, ≤ 40 ms max. Phase B/C fallbacks were never reached
 in the sweep. Expect roughly 2–4× these times on a phone — worst
 case about a second on a Monday, off the UI thread.

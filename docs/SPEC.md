@@ -373,8 +373,8 @@ local date. The Android reference algorithm is the spec:
 
 ```
 dateInt = YYYY*10000 + MM*100 + DD        // player's local date
-seed    = splitmix64(dateInt XOR 0x4D415445444F4B55)
-                                          // 0x4D415445444F4B55 = "MATEDOKU" ASCII
+seed    = splitmix64(dateInt XOR 0x4D415445444F4B32)
+                                          // 0x4D415445444F4B32 = "MATEDOK2" ASCII, seed epoch 2
 board   = generate(7, java.util.Random(seed))
 ```
 
@@ -383,7 +383,7 @@ including its initial golden-gamma add (all arithmetic is unsigned 64-bit
 wraparound; `>>>` is a logical shift):
 
 ```
-z = (dateInt XOR 0x4D415445444F4B55) + 0x9E3779B97F4A7C15
+z = (dateInt XOR 0x4D415445444F4B32) + 0x9E3779B97F4A7C15
 z = (z XOR (z >>> 30)) * 0xBF58476D1CE4E5B9
 z = (z XOR (z >>> 27)) * 0x94D049BB133111EB
 seed = z XOR (z >>> 31)

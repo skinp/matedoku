@@ -10,7 +10,7 @@ public final class EndlessRng {
         if (seenEncoded!=null) for(String s:seenEncoded.split(",")) if(!s.isEmpty()) try{seen.add(Long.parseUnsignedLong(s,16));}catch(Exception ignored){}
     }
     public static long splitmix64(long z){z=(z^(z>>>30))*0xBF58476D1CE4E5B9L;z=(z^(z>>>27))*0x94D049BB133111EBL;return z^(z>>>31);}
-    public long seedFor(long index){return splitmix64(masterSeed ^ (index*0x9E3779B97F4A7C15L));}
+    public long seedFor(long index){return splitmix64(masterSeed ^ GameConfig.ENDLESS_SEED_TAG ^ (index*0x9E3779B97F4A7C15L));}
     public long drawIndex(){return nextIndex++;}
     public boolean markSeen(long hash){return seen.add(hash);}
     public boolean isSeen(long hash){return seen.contains(hash);}

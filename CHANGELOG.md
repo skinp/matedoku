@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.56 (versionCode 57) — 2026-12-13
+
+- Seed epoch 2: every board seed rotated. Daily tag
+  `MATEDOK2`, Campaign tag `CAMPAIG2`, Endless stream tag
+  `ENDLESS2`, level-board tag `LEVELMD2` — all Daily and
+  Campaign boards are new. Migration drops saved
+  Daily/Campaign/Endless slots (marks belong to old boards),
+  regenerates the Endless master seed with index/seen reset,
+  and keeps Campaign unlocks/stars/bests, stats, and the Daily
+  solved-today lock/streak. Old progress backups migrate the
+  same way on import.
+
 ## 1.55 (versionCode 56) — 2026-12-13
 
 - Android package renamed to `com.matedoku.app`; source tree is

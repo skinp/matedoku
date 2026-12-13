@@ -211,7 +211,9 @@ subject to the started-attempt rule (§11.1).
   lifecycle; each new board draws the next global board index from
   the stream, and seen board hashes (regions+solution) are rejected.
   Current board seed/index persist for exact restore. Clearing stats
-  resets master seed/index/seen — the only repeat path. Endless
+  resets master seed/index/seen — the only repeat path. Seed
+  epoch 2 (v1.56) also forced a fresh master seed/index/seen.
+  Endless
   tracks NO stats/records/streaks/history: one-and-done random grids
   (seen hashes only prevent repeats). Daily stays
   deterministic. With a grade preference set, generation is
@@ -234,8 +236,10 @@ level-200 10x10 finale; a chapter may start one grade below the
 previous chapter's end because the size step is the difficulty
 step). Chapter counts and grade endpoints live in GameConfig
 (CAMPAIGN_CHAPTER_LEVELS / CAMPAIGN_GRADE_START / _END); each
-level's board is a pure function of its level number (own seed
-domain), so retries/relaunches deal the identical grid. Level
+level's board is a pure function of its level number (own
+epoch-2 seed domain `CAMPAIG2`, §13.3), so retries/relaunches
+deal the identical grid; epoch migration keeps unlocks/stars
+while boards change. Level
 numbers shown in Campaign only, solving unlocks next, stars per
 level (clean=3, 600 max, total shown in the game menu with
 previous/next/latest-unlocked navigation), retry same board,
@@ -1301,7 +1305,7 @@ sizeForLevel(level): 1-20→5, 21-40→6, 41-60→7, 61-80→8, 81+→9
 
 forLevel(level):                       // preference Any
     n = sizeForLevel(level)
-    rng = Random(0x9E3779B97F4A7C15 XOR (level * 0x2545F4914F6CDD1D) XOR n)
+    rng = Random(0x4C4556454C4D4432 XOR (level * 0x2545F4914F6CDD1D) XOR n)  // "LEVELMD2"
     return generate(n, rng)            // 64-bit wraparound arithmetic
 
 forLevel(level, pref):                 // pref 1..5; out-of-range → Any
@@ -1310,7 +1314,7 @@ forLevel(level, pref):                 // pref 1..5; out-of-range → Any
     CAP = pref==Easy ? 150 : pref==Medium ? 80 : pref==Hard ? 100 : 40
     best = none; bestDist = ∞
     for attempt in 0..<CAP:
-        seed = 0x9E3779B97F4A7C15 XOR (level * 0x2545F4914F6CDD1D)
+        seed = 0x4C4556454C4D4432 XOR (level * 0x2545F4914F6CDD1D)
                XOR (pref * 0x165667B19E3779F9)
                XOR (attempt * 0x27D4EB2F165667C5) XOR n
         p = generate(n, Random(seed))
@@ -1394,7 +1398,7 @@ splitmix64(x):
 ### 13.2 Algorithm 0 — legacy (dates before 2026-12-14)
 
 ```
-seed  = splitmix64(dateInt XOR 0x4D415445444F4B55)  // "MATEDOKU" ASCII
+seed  = splitmix64(dateInt XOR 0x4D415445444F4B32)  // "MATEDOK2" ASCII, seed epoch 2
 board = generate(7, Random(seed))
 ```
 
@@ -1404,13 +1408,14 @@ Generate-and-test over a deterministic seed sequence, graded with
 §12.6:
 
 ```
-seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B55)
+seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B32)
                      + k * 0x9E3779B97F4A7C15)     for k = 0, 1, 2, …
 board(k) = generate(7, Random(seed(k)))
 ```
 
-`seed(0)` is the legacy seed, so a date whose legacy board already
-fits its target range keeps that exact board. Acceptance, in order
+`seed(0)` is the legacy-algorithm seed under the same epoch-2
+tag, so a date whose legacy board already fits its target range
+keeps that exact board. Acceptance, in order
 (target/widened ranges in §4.2; hard cap = weekday grade ≤ Expert,
 weekend any grade):
 
@@ -1444,12 +1449,25 @@ non-negative except `yy`/`era`, hence `floorDiv`/`floorMod`.)
 **Upgrade preservation:** a fresh daily uses the algorithm for its
 date; an in-progress/solved daily regenerates with the algorithm
 stored in its snapshot (§14.2; pre-ramp snapshots decode as legacy),
-so upgrading never changes today's board mid-day.
+so upgrading never changes today's board mid-day. **Seed epoch 2
+(v1.56)** is the deliberate exception: tags are Daily `MATEDOK2`
+(`0x4D415445444F4B32`), Campaign `CAMPAIG2`
+(`0x43414D5041494732`, seed =
+`splitmix64(tag XOR level*goldenGamma)`), Endless `ENDLESS2`
+(`0x454E444C45535332`, stream seed =
+`splitmix64(masterSeed XOR tag XOR index*goldenGamma)`, plus the
+same tag in grade-preference attempt derivation), and level
+boards `LEVELMD2` (`0x4C4556454C4D4432`). Migration
+(`seedEpoch` pref < 2, incl. old-backup import) drops saved
+Daily/Campaign/Endless slots + drafts + timer states,
+regenerates the Endless master seed with index/seen reset, and
+keeps Campaign unlocks/stars/bests, stats, and `lastDailyDone`
+(solved-today lock + streak) untouched.
 
 **Performance** (desktop JVM, 52-week sweep from 2026-12-14):
-Monday (Easy–Medium, rarest target) max 60 attempts, avg 51 ms, max
-249 ms; Sunday (Master) max 16 attempts, avg 25 ms, max 167 ms; all
-other weekdays ≤8 attempts, ≤40 ms max; phase B/C never reached.
+Monday (Easy–Medium, rarest target) max 35 attempts, avg 34 ms, max
+211 ms; Sunday (Master) max 10 attempts, avg 16 ms, max 52 ms; all
+other weekdays ≤20 attempts, ≤186 ms max; phase B/C never reached.
 Expect ~2–4× on a phone — worst case ~1 s on a Monday, always off
 the UI thread (§17.1).
 
@@ -1487,16 +1505,16 @@ fail CI.
 
 | dateInt | weekday | algo | grade | attempts | solutionCol | regionFnv |
 |---|---|---|---|---|---|---|
-| 20261211 | Fri | 0 | Expert | 1 | [3,6,4,2,0,5,1] | 2b91f8643557dc60 |
-| 20261212 | Sat | 0 | Expert | 1 | [2,0,6,3,5,1,4] | 0c785fdb006436e8 |
-| 20261213 | Sun | 0 | Master | 1 | [5,3,1,6,2,4,0] | a5d604ecc3c81a96 |
-| 20261214 | Mon | 1 | Easy | 6 | [3,5,1,6,0,4,2] | f17b92a9ddc67f75 |
-| 20261215 | Tue | 1 | Hard | 4 | [3,1,6,4,0,2,5] | 647ab854f1b3bc6a |
-| 20261216 | Wed | 1 | Expert | 1 | [6,0,4,1,3,5,2] | bcf4e741de614ee9 |
-| 20261217 | Thu | 1 | Expert | 1 | [2,0,3,6,4,1,5] | bdbf55d8ee9a1782 |
-| 20261218 | Fri | 1 | Expert | 1 | [6,2,0,5,3,1,4] | f5e052e6a7c24dc2 |
-| 20261219 | Sat | 1 | Master | 1 | [0,5,1,3,6,2,4] | a0eba422c3906c3f |
-| 20261220 | Sun | 1 | Master | 6 | [3,5,2,0,4,6,1] | 108abd13ba41c156 |
+| 20261211 | Fri | 0 | Medium | 1 | [5,2,6,1,4,0,3] | 3b1c38aafe06dfba |
+| 20261212 | Sat | 0 | Expert | 1 | [2,6,4,1,3,5,0] | 9ed2d196cdbd8fa6 |
+| 20261213 | Sun | 0 | Master | 1 | [4,0,6,1,3,5,2] | bf3330281cc40c6b |
+| 20261214 | Mon | 1 | Easy | 11 | [4,2,5,1,3,0,6] | 0f661d26d76ac08b |
+| 20261215 | Tue | 1 | Medium | 17 | [1,6,3,0,4,2,5] | aa96a431aa20172b |
+| 20261216 | Wed | 1 | Expert | 2 | [1,3,6,4,0,2,5] | fa563848449eaf24 |
+| 20261217 | Thu | 1 | Expert | 1 | [1,6,4,0,2,5,3] | fe8df97d6775ea39 |
+| 20261218 | Fri | 1 | Expert | 4 | [4,6,3,1,5,2,0] | 6c8afd3d1edb15f5 |
+| 20261219 | Sat | 1 | Expert | 1 | [3,5,0,2,4,6,1] | d0ca15a9f95b311c |
+| 20261220 | Sun | 1 | Master | 2 | [0,2,5,1,4,6,3] | bed9c8f2b8ef568c |
 
 Also required in tests: RNG unit vectors (seed → first outputs of
 `nextInt(bound)` for several bounds incl. a power of two,

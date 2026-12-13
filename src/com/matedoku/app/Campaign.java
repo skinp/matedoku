@@ -59,13 +59,13 @@ public final class Campaign {
 
     /**
      * The level's deterministic board. Campaign seeds live in
-     * their own domain ("CAMPAIGN" tag) so ladder boards never
-     * alias Endless stream boards or Daily boards.
+     * their own epoch-2 domain ("CAMPAIG2" tag) so ladder boards
+     * never alias Endless stream boards or Daily boards.
      */
     public static Puzzle boardFor(int level) {
         level = clampLevel(level);
         long seed = EndlessRng.splitmix64(
-                0x43414D504149474EL // "CAMPAIGN"
+                GameConfig.CAMPAIGN_SEED_TAG // "CAMPAIG2"
                         ^ (level * 0x9E3779B97F4A7C15L));
         return Puzzle.forSeed(sizeFor(level), gradePrefFor(level), seed);
     }

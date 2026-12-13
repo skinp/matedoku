@@ -302,7 +302,7 @@ public final class Puzzle {
     /** Deterministic per level: retrying a level gives the same board. */
     public static Puzzle forLevel(int level) {
         int n = sizeForLevel(level);
-        Random rng = new Random(0x9E3779B97F4A7C15L ^ (level * 0x2545F4914F6CDD1DL) ^ n);
+        Random rng = new Random(GameConfig.LEVEL_SEED_TAG ^ (level * 0x2545F4914F6CDD1DL) ^ n);
         return generate(n, rng);
     }
 
@@ -338,7 +338,7 @@ public final class Puzzle {
         Puzzle best = null;
         int bestDist = Integer.MAX_VALUE;
         for (int attempt = 0; attempt < CAP; attempt++) {
-            long seed = 0x9E3779B97F4A7C15L ^ (level * 0x2545F4914F6CDD1DL)
+            long seed = GameConfig.LEVEL_SEED_TAG ^ (level * 0x2545F4914F6CDD1DL)
                     ^ (pref * 0x165667B19E3779F9L) ^ (attempt * 0x27D4EB2F165667C5L) ^ n;
             Puzzle p = generate(n, new Random(seed));
             int dist = Math.abs(p.grade() - pref);
@@ -360,7 +360,7 @@ public final class Puzzle {
         if (pref==0) return generate(n,new Random(seed));
         final int CAP = pref==GRADE_EASY?GameConfig.GEN_CAP_EASY:pref==GRADE_MEDIUM?GameConfig.GEN_CAP_MEDIUM:pref==GRADE_HARD?GameConfig.GEN_CAP_HARD:pref==GRADE_EXTREME?(n>=10?GameConfig.GEN_CAP_EXTREME_10:n>=9?GameConfig.GEN_CAP_EXTREME_9:GameConfig.GEN_CAP_EXTREME_SMALL):GameConfig.GEN_CAP_DEFAULT;
         Puzzle best=null;int bestDist=Integer.MAX_VALUE;
-        for(int a=0;a<CAP;a++){Puzzle p=generate(n,new Random(EndlessRng.splitmix64(seed^(a*0x27D4EB2F165667C5L)^(pref*0x165667B19E3779F9L))));int d=Math.abs(p.grade()-pref);if(d==0)return p;if(d<bestDist){bestDist=d;best=p;}}
+        for(int a=0;a<CAP;a++){Puzzle p=generate(n,new Random(EndlessRng.splitmix64(seed^GameConfig.ENDLESS_SEED_TAG^(a*0x27D4EB2F165667C5L)^(pref*0x165667B19E3779F9L))));int d=Math.abs(p.grade()-pref);if(d==0)return p;if(d<bestDist){bestDist=d;best=p;}}
         return best;
     }
     // Par table lives in GameConfig.PAR_SECONDS.
@@ -381,8 +381,8 @@ public final class Puzzle {
     //
     // Algorithm 0 (legacy, dates before DAILY_RAMP_START and
     // in-progress boards dealt by older versions):
-    //   seed  = splitmix64(dateInt XOR 0x4D415445444F4B55)
-    //           ("MATEDOKU" as ASCII bytes)
+    //   seed  = splitmix64(dateInt XOR 0x4D415445444F4B32)
+    //           ("MATEDOK2" as ASCII bytes, seed epoch 2)
     //   board = generate(7, new java.util.Random(seed))
     //
     // Algorithm 1 (grade ramp, v1.18, dates >= 2026-12-14):
@@ -392,12 +392,13 @@ public final class Puzzle {
     //     Thu Hard-Expert   Fri Expert       Sat Expert-Master
     //     Sun Master
     //   Generate-and-test over a deterministic seed sequence:
-    //     seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B55)
+    //     seed(k) = splitmix64((dateInt XOR 0x4D415445444F4B32)
     //                           + k * 0x9E3779B97F4A7C15)
     //   for k = 0, 1, 2, ...; board(k) = generate(7,
     //   new Random(seed(k))), graded with grade(). Note seed(0)
-    //   is the legacy seed, so a date whose legacy board already
-    //   fits its target range keeps that exact board.
+    //   is the legacy-algorithm seed under the same epoch-2 tag,
+    //   so a date whose legacy board already fits its target
+    //   range keeps that exact board.
     //   Acceptance, in order:
     //     phase A, k in [0,120):    grade in target range
     //     phase B, k in [120,240):  grade in widened range
@@ -424,6 +425,10 @@ public final class Puzzle {
     // board after upgrade: the app stores the algorithm in the
     // board snapshot (GameState.dailyAlgo) and regenerates with
     // it, so upgrading never changes today's board mid-day.
+    // Seed-epoch rotation (v1.56, epoch 2) is the deliberate
+    // exception: saved Daily/Campaign/Endless slots are dropped
+    // on migration because their marks belong to old boards;
+    // Campaign unlocks/stars and the Daily solved lock carry.
 
     /** First date (YYYYMMDD) dealt with the grade ramp. A
      *  Monday, so the first ramp week runs Mon..Sun intact;
@@ -454,7 +459,7 @@ public final class Puzzle {
 
     /** Ramp seed sequence: seed(k) for attempt k >= 0. */
     public static long dailySeed(int dateInt, int attempt) {
-        return splitmix64((dateInt ^ 0x4D415445444F4B55L)
+        return splitmix64((dateInt ^ GameConfig.DAILY_SEED_TAG)
                 + attempt * 0x9E3779B97F4A7C15L);
     }
 
