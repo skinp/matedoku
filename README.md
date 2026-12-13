@@ -4,7 +4,7 @@ A free, offline, ad-free placement puzzle for Android. Place one **Mate** in
 every row, column, and colour region of the board — and no two Mates may
 touch, not even diagonally. Every board has exactly one solution.
 
-![Matedoku launcher icon (render, not a device screenshot)](docs/assets/icon-preview.png)
+<p align="center"><img src="res/mipmap-xxxhdpi/ic_launcher.png" alt="Matedoku icon" width="128"></p>
 
 No ads. No in-app purchases. No accounts. No network. The app requests
 **zero Android permissions** and works entirely offline — your boards,
