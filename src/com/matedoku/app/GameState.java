@@ -231,7 +231,7 @@ public final class GameState {
             boolean v7 = "7".equals(f[0]);
             boolean v8 = "8".equals(f[0]); boolean v9="9".equals(f[0]);
             if (f.length < 25 || (!v1 && !"2".equals(f[0])
-                    && !v3 && !v4 && !v5 && !v6 && !v7 && !v8 && !v9 && !v9))
+                    && !v3 && !v4 && !v5 && !v6 && !v7 && !v8 && !v9))
                 return null;
             // v2 inserts doubleTapDraftExit at 23, v4 inserts the
             // hint-ladder field at 24, v5 the personal-best
@@ -273,16 +273,16 @@ public final class GameState {
             g.attempt.mistakes = Integer.parseInt(a[4]);
             g.attempt.actions = Integer.parseInt(a[5]);
             g.attempt.recorded = parseBool(a[6]);
-            if (v3 || v4 || v5 || v6 || v7 || v8 || v9 || v9 || v9)
+            if (v3 || v4 || v5 || v6 || v7 || v8 || v9)
                 g.attempt.autofinished = parseBool(a[7]);
-            if (v5 || v6 || v7 || v8 || v9 || v9) g.attempt.zenUsed = parseBool(a[8]);
-            if (v7 || v8) g.attempt.matePlaced = parseBool(a[9]);
+            if (v5 || v6 || v7 || v8 || v9) g.attempt.zenUsed = parseBool(a[8]);
+            if (v7 || v8 || v9) g.attempt.matePlaced = parseBool(a[9]);
             if (g.n < 5 || g.n > 10 || g.hearts < 0 || g.hearts > 3
                     || g.diffPref < 0 || g.diffPref > 6) return null;
             if (!v1) g.doubleTapDraftExit = parseBool(f[23]);
-            if ((v4 || v5 || v6 || v7 || v8 || v9 || v9 || v9) && !decodeLadder(g, f[24]))
+            if ((v4 || v5 || v6 || v7 || v8 || v9) && !decodeLadder(g, f[24]))
                 return null;
-            if ((v5 || v6 || v7 || v8 || v9 || v9) && !f[25].isEmpty()) {
+            if ((v5 || v6 || v7 || v8 || v9) && !f[25].isEmpty()) {
                 // Corrupt outcome drops the badge, not the board.
                 if (PersonalBests.Outcome.decode(f[25]) != null)
                     g.recordOutcome = f[25];
