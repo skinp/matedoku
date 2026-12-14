@@ -16,6 +16,7 @@ import com.matedoku.app.DraftLimit;
 import com.matedoku.app.ScreenAwake;
 import com.matedoku.app.AutoFinish;
 import com.matedoku.app.HintLadder;
+import com.matedoku.app.Technique;
 import com.matedoku.app.PersonalBests;
 import com.matedoku.app.OverlayPolicy;
 import com.matedoku.app.GameConfig;
@@ -1785,6 +1786,31 @@ public class TestHarness {
 
 
         {
+            // Technique taxonomy: one table, pipeline order and
+            // grade tiers pinned (subset = Hard, arc = Expert).
+            {
+                Technique[] pipe = Technique.hintPipeline();
+                int[] declared = HintLadder.pipelineTechniques();
+                boolean ok = pipe.length == 9
+                        && Technique.SUBSET.grade == Puzzle.GRADE_HARD
+                        && Technique.ARC.grade == Puzzle.GRADE_EXPERT
+                        && Technique.SINGLE_ROW.grade
+                                == Puzzle.GRADE_EASY
+                        && "Subset".equals(Technique.SUBSET.displayName)
+                        && !Technique.DEEP_CONTRADICTION.hintDetector;
+                // Declared detectors follow taxonomy order
+                // (singles collapse to one detector entry).
+                int prev = -1;
+                for (int id : declared) {
+                    int ord = Technique.byId(id).pipelineOrder;
+                    if (ord <= prev) ok = false;
+                    prev = ord;
+                }
+                if (!ok) {
+                    System.out.println("FAIL technique taxonomy");
+                    failures++;
+                }
+            }
             // v1.16 hint ladder: deduction soundness + progression.
             int[][] reg = new int[5][5];
             for (int r = 0; r < 5; r++) Arrays.fill(reg[r], r);

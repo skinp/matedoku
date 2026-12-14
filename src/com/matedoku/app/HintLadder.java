@@ -13,8 +13,9 @@ import java.util.List;
  * counting as eliminations (same candidate rule as AutoFinish).
  * Techniques, simplest first, mirroring the grader tiers in
  * Puzzle but computed on the player's marks, not a fresh board:
- *   blocked unit -> row/column/colour single -> pointing ->
- *   locking -> subset pair -> arc consistency -> nudge fallback.
+ * Detector order is declared once in PIPELINE below and
+ * mirrors Technique.hintPipeline(): blocked unit -> singles ->
+ * pointing -> locking -> subset (Hall) -> arc -> nudge.
  *
  * Soundness: every returned deduction's reveal target is a true
  * solution cell, and every step-2 elimination cell is verified
@@ -45,15 +46,17 @@ import java.util.List;
 public final class HintLadder {
     private HintLadder() { }
 
-    public static final int BLOCKED = 1;
-    public static final int SINGLE_ROW = 2;
-    public static final int SINGLE_COL = 3;
-    public static final int SINGLE_REGION = 4;
-    public static final int POINTING = 5;
-    public static final int LOCKING = 6;
-    public static final int SUBSET = 7;
-    public static final int ARC = 8;
-    public static final int NUDGE = 9;
+    // Stable ids, defined once in the Technique taxonomy.
+    public static final int BLOCKED = Technique.BLOCKED.id;
+    public static final int SINGLE_ROW = Technique.SINGLE_ROW.id;
+    public static final int SINGLE_COL = Technique.SINGLE_COL.id;
+    public static final int SINGLE_REGION =
+            Technique.SINGLE_REGION.id;
+    public static final int POINTING = Technique.POINTING.id;
+    public static final int LOCKING = Technique.LOCKING.id;
+    public static final int SUBSET = Technique.SUBSET.id;
+    public static final int ARC = Technique.ARC.id;
+    public static final int NUDGE = Technique.NUDGE.id;
 
     public static final class Deduction {
         public final int technique;
@@ -92,24 +95,18 @@ public final class HintLadder {
         }
     }
 
-    /** Display name for a technique (blocked unit named by key). */
+    /** Display name from the Technique taxonomy (blocked unit
+     *  is named by the unit kind encoded in its key). */
     public static String nameFor(int technique, String key) {
-        switch (technique) {
-            case BLOCKED:
-                if (key != null && key.startsWith("BLOCKED:region"))
-                    return "Blocked colour";
-                if (key != null && key.startsWith("BLOCKED:col"))
-                    return "Blocked column";
+        if (technique == BLOCKED && key != null) {
+            if (key.startsWith("BLOCKED:region"))
+                return "Blocked colour";
+            if (key.startsWith("BLOCKED:col"))
+                return "Blocked column";
+            if (key.startsWith("BLOCKED:row"))
                 return "Blocked row";
-            case SINGLE_ROW: return "Row single";
-            case SINGLE_COL: return "Column single";
-            case SINGLE_REGION: return "Colour single";
-            case POINTING: return "Pointing";
-            case LOCKING: return "Locking";
-            case SUBSET: return "Subset pair";
-            case ARC: return "Arc consistency";
-            default: return "Nudge";
         }
+        return Technique.byId(technique).displayName;
     }
 
     private static final String[] COLOUR_NAMES = {
@@ -147,7 +144,7 @@ public final class HintLadder {
             return "💡 Do this · Reveal · " + name
                     + " — a Mate belongs on the glowing square.";
         if (step == 2) {
-            switch (technique) {
+            switch (Technique.byId(technique)) {
                 case BLOCKED:
                     return "💡 Chain · " + name
                             + " — check the ringed ✕ marks: one of "
@@ -173,11 +170,10 @@ public final class HintLadder {
                             + "colour, so that colour is out "
                             + "elsewhere.";
                 case SUBSET:
-                    return "💡 Chain · Subset pair — two "
-                            + "colours claim the highlighted lines "
+                    return "💡 Chain · Subset — the highlighted "
+                            + "lines and colours claim each other "
                             + "between them, so the ringed ✕ "
-                            + "squares of other colours there "
-                            + "are out.";
+                            + "squares are out.";
                 case ARC:
                     return "💡 Chain · Arc consistency — the "
                             + "ringed ✕ square is out: putting a "
@@ -188,7 +184,7 @@ public final class HintLadder {
                             + "square can't hold that colour's Mate.";
             }
         }
-        switch (technique) {
+        switch (Technique.byId(technique)) {
             case BLOCKED:
                 return "💡 Nudge · " + name + " — the highlighted "
                         + "unit has no square left for its Mate, so "
@@ -216,9 +212,10 @@ public final class HintLadder {
                         + "colour. What does that force in that "
                         + "colour?";
             case SUBSET:
-                return "💡 Nudge · Subset pair — two colours' "
-                        + "remaining squares fit inside the same "
-                        + "two lines. What does that force there?";
+                return "💡 Nudge · Subset — count the "
+                        + "highlighted lines against the colours "
+                        + "that can still land in them. What "
+                        + "does that force?";
             case ARC:
                 return "💡 Nudge · Arc consistency — one "
                         + "highlighted square would leave another "
@@ -230,6 +227,53 @@ public final class HintLadder {
                         + "highlighted colour and count its "
                         + "remaining squares.";
         }
+    }
+
+    /** Everything a detector may read: board, solution (for
+     *  soundness checks only), player marks, live candidates
+     *  and which rows/regions already hold their Mate. */
+    static final class Context {
+        final int[][] region, state;
+        final int[] sol;
+        final boolean[][] cand;
+        final boolean[] rowPlaced, regionPlaced;
+        final int n;
+        Context(int[][] region, int[] sol, int[][] state,
+                boolean[][] cand, boolean[] rowPlaced,
+                boolean[] regionPlaced) {
+            this.region = region; this.sol = sol;
+            this.state = state; this.cand = cand;
+            this.rowPlaced = rowPlaced;
+            this.regionPlaced = regionPlaced;
+            this.n = region.length;
+        }
+    }
+
+    private interface Detector {
+        Deduction find(Context ctx);
+    }
+
+    /**
+     * The detector pipeline, simplest technique first — the
+     * single declared search order. It must stay in
+     * Technique.hintPipeline() order (singles share one
+     * detector; subset pair and Hall band share SUBSET);
+     * TestHarness pins the correspondence.
+     */
+    private static final Detector[] PIPELINE = {
+            HintLadder::blocked,
+            HintLadder::single,
+            HintLadder::pointing,
+            HintLadder::locking,
+            HintLadder::subset,
+            HintLadder::arc,
+            HintLadder::nudge,
+    };
+
+    /** Technique ids in pipeline order, for tests/docs. */
+    public static int[] pipelineTechniques() {
+        return new int[]{BLOCKED, SINGLE_ROW, POINTING, LOCKING,
+                SUBSET, ARC, NUDGE};
     }
 
     /**
@@ -266,20 +310,13 @@ public final class HintLadder {
             for (int c = 0; c < n; c++)
                 cand[r][c] = AutoFinish.isCandidate(region, state, r, c);
 
-        Deduction d;
-        if ((d = blocked(region, solutionCol, state, cand,
-                rowPlaced, regionPlaced)) != null) return d;
-        if ((d = single(region, solutionCol, state, cand,
-                rowPlaced, regionPlaced)) != null) return d;
-        if ((d = pointing(region, solutionCol, cand,
-                regionPlaced)) != null) return d;
-        if ((d = locking(region, solutionCol, cand,
-                rowPlaced, regionPlaced)) != null) return d;
-        if ((d = subset(region, solutionCol, cand,
-                regionPlaced)) != null) return d;
-        if ((d = arc(region, solutionCol, cand,
-                rowPlaced, regionPlaced)) != null) return d;
-        return nudge(region, solutionCol, cand, regionPlaced);
+        Context ctx = new Context(region, solutionCol, state,
+                cand, rowPlaced, regionPlaced);
+        for (Detector detector : PIPELINE) {
+            Deduction d = detector.find(ctx);
+            if (d != null) return d;
+        }
+        return null;
     }
 
     // ---- helpers ----------------------------------------------------
@@ -315,10 +352,12 @@ public final class HintLadder {
 
     // ---- blocked unit: a manual X must be wrong ----------------------
 
-    private static Deduction blocked(int[][] region, int[] sol,
-                                     int[][] state, boolean[][] cand,
-                                     boolean[] rowPlaced,
-                                     boolean[] regionPlaced) {
+    private static Deduction blocked(Context ctx) {
+        int[][] region = ctx.region, state = ctx.state;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] rowPlaced = ctx.rowPlaced;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         for (int kind = 2; kind >= 0; kind--) { // colour, col, row
             for (int idx = 0; idx < n; idx++) {
@@ -377,10 +416,12 @@ public final class HintLadder {
 
     // ---- singles ------------------------------------------------------
 
-    private static Deduction single(int[][] region, int[] sol,
-                                    int[][] state, boolean[][] cand,
-                                    boolean[] rowPlaced,
-                                    boolean[] regionPlaced) {
+    private static Deduction single(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] rowPlaced = ctx.rowPlaced;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         // Row, then column, then colour singles.
         for (int kind = 0; kind <= 2; kind++) {
@@ -435,9 +476,11 @@ public final class HintLadder {
 
     // ---- pointing: colour confined to one line ------------------------
 
-    private static Deduction pointing(int[][] region, int[] sol,
-                                      boolean[][] cand,
-                                      boolean[] regionPlaced) {
+    private static Deduction pointing(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         for (int g = 0; g < n; g++) {
             if (regionPlaced[g]) continue;
@@ -523,10 +566,12 @@ public final class HintLadder {
 
     // ---- locking: line confined to one colour --------------------------
 
-    private static Deduction locking(int[][] region, int[] sol,
-                                     boolean[][] cand,
-                                     boolean[] rowPlaced,
-                                     boolean[] regionPlaced) {
+    private static Deduction locking(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] rowPlaced = ctx.rowPlaced;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         for (int kind = 0; kind <= 1; kind++) { // row, then col
             for (int idx = 0; idx < n; idx++) {
@@ -594,17 +639,17 @@ public final class HintLadder {
 
     // ---- subset pair: two colours, same two lines -----------------------
 
-    private static Deduction subset(int[][] region, int[] sol,
-                                    boolean[][] cand,
-                                    boolean[] regionPlaced) {
+    private static Deduction subset(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         int[] regRowMask = new int[n], regColMask = new int[n];
-        for (int r = 0; r < n; r++)
-            for (int c = 0; c < n; c++)
-                if (cand[r][c]) {
-                    regRowMask[region[r][c]] |= 1 << r;
-                    regColMask[region[r][c]] |= 1 << c;
-                }
+        for (int g = 0; g < n; g++) {
+            regRowMask[g] = Candidates.regionRowMask(region, cand, g);
+            regColMask[g] = Candidates.regionColMask(region, cand, g);
+        }
         for (int kind = 0; kind <= 1; kind++) { // rows, then cols
             for (int g1 = 0; g1 < n; g1++) {
                 if (regionPlaced[g1]) continue;
@@ -645,13 +690,13 @@ public final class HintLadder {
                     return new Deduction(SUBSET,
                             nameFor(SUBSET, key), key,
                             targetR, sol[targetR], hl, elims,
-                            "💡 Nudge · Subset pair — look at the "
+                            "💡 Nudge · Subset — look at the "
                                     + colourName(g1) + " and "
                                     + colourName(g2)
                                     + " colours' remaining squares "
                                     + "(highlighted) and " + lineLabel
                                     + ".",
-                            "💡 Chain · Subset pair — 1) The "
+                            "💡 Chain · Subset — 1) The "
                                     + colourName(g1) + " and "
                                     + colourName(g2)
                                     + " Mates must both land in "
@@ -673,17 +718,12 @@ public final class HintLadder {
 
     // ---- arc consistency: candidate strands a row/colour ----------------
 
-    private static boolean compatible(int[][] region, int r1, int c1,
-                                      int r2, int c2) {
-        return c1 != c2 && region[r1][c1] != region[r2][c2]
-                && !(Math.abs(r1 - r2) <= 1
-                        && Math.abs(c1 - c2) <= 1);
-    }
-
-    private static Deduction arc(int[][] region, int[] sol,
-                                 boolean[][] cand,
-                                 boolean[] rowPlaced,
-                                 boolean[] regionPlaced) {
+    private static Deduction arc(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] rowPlaced = ctx.rowPlaced;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         for (int r = 0; r < n; r++) {
             if (rowPlaced[r]) continue;
@@ -699,7 +739,7 @@ public final class HintLadder {
                     for (int c2 = 0; c2 < n; c2++)
                         if (cand[r2][c2]) {
                             rowCands.add(new int[]{r2, c2});
-                            if (compatible(region, r, c, r2, c2))
+                            if (Candidates.compatible(region, r, c, r2, c2))
                                 ok = true;
                         }
                     if (!ok && !rowCands.isEmpty()) {
@@ -717,7 +757,7 @@ public final class HintLadder {
                         for (int c2 = 0; c2 < n; c2++)
                             if (region[r2][c2] == g && cand[r2][c2]) {
                                 regCands.add(new int[]{r2, c2});
-                                if (compatible(region, r, c, r2, c2))
+                                if (Candidates.compatible(region, r, c, r2, c2))
                                     ok = true;
                             }
                     if (!ok && !regCands.isEmpty()) {
@@ -765,9 +805,11 @@ public final class HintLadder {
 
     // ---- fallback nudge: honest, no technique claimed -------------------
 
-    private static Deduction nudge(int[][] region, int[] sol,
-                                   boolean[][] cand,
-                                   boolean[] regionPlaced) {
+    private static Deduction nudge(Context ctx) {
+        int[][] region = ctx.region;
+        int[] sol = ctx.sol;
+        boolean[][] cand = ctx.cand;
+        boolean[] regionPlaced = ctx.regionPlaced;
         int n = region.length;
         int bestG = -1, bestCount = Integer.MAX_VALUE;
         List<int[]> bestCands = null;

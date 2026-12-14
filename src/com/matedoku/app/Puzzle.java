@@ -30,6 +30,10 @@ public final class Puzzle {
     }
 
     // ---- complexity grading -------------------------------------------------
+    // Technique names/tiers live in the Technique taxonomy;
+    // this grader loop is frozen with board generation (see
+    // Technique javadoc) and shares only Candidates helpers
+    // with the hint detectors.
     // Six technique-based grades: arc consistency / one-step
     // lookahead lives at Expert; one deep-contradiction stall is
     // Master; repeated stalls (>=2, longer chains) are Extreme
@@ -262,10 +266,11 @@ public final class Puzzle {
     private int subsetEliminations(boolean[][] cand, int[] placed) {
         int elims = 0;
         int[] regRowMask = new int[n], regColMask = new int[n];
-        for (int r = 0; r < n; r++) {
-            if (placed[r] >= 0) continue;
-            for (int c = 0; c < n; c++)
-                if (cand[r][c]) { regRowMask[region[r][c]] |= 1 << r; regColMask[region[r][c]] |= 1 << c; }
+        for (int g = 0; g < n; g++) {
+            regRowMask[g] = Candidates.regionRowMask(
+                    region, cand, g, placed);
+            regColMask[g] = Candidates.regionColMask(
+                    region, cand, g, placed);
         }
         for (int g1 = 0; g1 < n; g1++)
             for (int g2 = g1 + 1; g2 < n; g2++) {
