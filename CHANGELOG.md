@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.57 (versionCode 58) — 2026-12-13
+
+- Hint classification: general Hall subset detector. A band
+  of k rows/columns whose live squares cover exactly k
+  colours (or k colours fitting in k lines) is now labelled
+  Subset (Hard) with the concrete chain — band, colours,
+  forced Mate, touching square out — instead of falling
+  through to the Chain/Nudge fallback. Runs before arc.
+- Readability refactor: central Technique taxonomy
+  (id/name/grade tier/pipeline order/description in
+  Technique.java), declared detector pipeline in HintLadder,
+  shared Candidates helpers. Grader behaviour and boards
+  unchanged (see DESIGN §6.2.1/§8 divergence note).
+
 ## 1.56 (versionCode 57) — 2026-12-13
 
 - Seed epoch 2: every board seed rotated. Daily tag

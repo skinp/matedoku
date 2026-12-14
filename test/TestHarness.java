@@ -1905,6 +1905,49 @@ public class TestHarness {
                 System.out.println("FAIL ladder blocked");
                 failures++;
             }
+            // Hall band subset (Lv190 shape): bottom 3 rows hold
+            // only green/teal/sky candidates, teal has one square
+            // in the band (row 5, column 4, forced), and sky
+            // squares touching it are out. Must be labelled
+            // Subset (Hard), never Chain/Nudge fallback.
+            {
+                int[][] hreg = new int[6][6];
+                int[][] hst = new int[6][6];
+                int[] hsol = {0, 2, 4, 1, 3, 5};
+                int[][] cand = {
+                    {1,1,0},{1,2,2},{1,3,4},{1,4,4},{1,6,2},
+                    {2,1,0},{2,3,1},{2,5,2},{2,6,3},
+                    {3,1,1},{3,2,0},{3,4,1},{3,5,2},
+                    {4,1,3},{4,2,3},{4,3,5},{4,6,5},
+                    {5,1,3},{5,4,4},{5,6,5},
+                    {6,2,3},{6,3,3},{6,5,5},{6,6,5}};
+                for (int r = 0; r < 6; r++)
+                    Arrays.fill(hst[r], Eliminations.MANUAL_X);
+                for (int[] x : cand) {
+                    hreg[x[0]-1][x[1]-1] = x[2];
+                    hst[x[0]-1][x[1]-1] = 0;
+                }
+                HintLadder.Deduction hd =
+                        HintLadder.find(hreg, hsol, hst);
+                boolean touchRinged = false;
+                if (hd != null)
+                    for (int[] e : hd.step2Cells)
+                        if (e[0] == 5 && e[1] == 4) touchRinged = true;
+                if (hd == null || hd.technique != HintLadder.SUBSET
+                        || !"Subset".equals(hd.name)
+                        || !hd.key.contains("HALL:bandrows")
+                        || !hd.chain.contains("rows 4")
+                        || !hd.chain.contains("3 rows, 3 colours")
+                        || !hd.chain.contains("row 5, column 4")
+                        || !hd.action.contains("Place the teal Mate")
+                        || hd.targetR != 5 || hd.targetC != 5
+                        || !touchRinged) {
+                    System.out.println("FAIL ladder hall band subset "
+                            + (hd == null ? "null"
+                                    : hd.name + " " + hd.key));
+                    failures++;
+                }
+            }
             // Nudge fallback: regions = columns, nothing forced;
             // labelled Nudge, one verified elimination, no fake
             // technique name.

@@ -478,13 +478,24 @@ stated order:
    the line. Requires ≥1 sound elimination. Highlight = line
    candidates + eliminations; target = the line's (row) or region's
    (column) solution cell. Key: `LOCKING:{row|col}{idx}:region{g}`.
-5. **Subset pair**: row-subsets then column-subsets; region pairs
-   (g1<g2) ascending, both unplaced, both with candidates, whose
-   candidate rows (or columns) union to exactly 2 lines.
-   Eliminations are candidate cells of other regions in those lines;
-   requires ≥1 sound elimination. Highlight = both regions'
-   candidates + eliminations; target = g1's solution cell. Key:
-   `SUBSET:region{g1},region{g2}:{rows|cols}{unionMask}`.
+5. **Subset** (Hall): first the pair form — region pairs
+   (g1<g2) ascending whose candidate rows (or columns) union
+   to exactly 2 lines, eliminating other regions there; then
+   the general Hall detector, k ascending from 2: a contiguous
+   band of k rows/columns whose live candidates cover exactly
+   k colours (those colours' Mates all land in the band), or
+   k colours whose candidates fit in exactly k lines (those
+   lines are claimed). Eliminations are the claimed colours
+   outside the band / other colours inside the claimed lines,
+   plus claimed squares touching a forced Mate (a claimed
+   colour with one square in the band/lines). Within a k, a
+   forced placement with a touching elimination is preferred.
+   Example: bottom four rows covering only
+   mauve/blue/pink/lavender force blue to its one band square;
+   the mauve square touching it is out. Labelled **Subset**
+   (Hard), never Chain/Nudge. Keys:
+   `SUBSET:region{g1},region{g2}:{rows|cols}{unionMask}` and
+   `SUBSET:HALL:{band|claim}{rows|cols}{lineMask}:regions{regionMask}[:forced|:touch]`.
 6. **Arc consistency**: cells row-major, unplaced rows, candidate
    cells that are not the solution cell. A cell is arc-dead if some
    other unplaced row, or some other unplaced region, has **no
@@ -528,7 +539,7 @@ belongs on the glowing square." Explanations:
 | Row/Column/Colour single | "look at the highlighted row/column/colour: only one square in it can still hold its Mate." (unit word varies) | "every other square in the highlighted unit is out (ringed ✕). One square remains." |
 | Pointing | "every remaining square of the highlighted colour lies in one line. What does that force in that line?" | "the ringed ✕ squares can't hold a Mate: this colour's Mate must land in the highlighted line, so the rest of that line is out." |
 | Locking | "every remaining square in the highlighted line is one colour. What does that force in that colour?" | "the ringed ✕ squares can't hold a Mate: this line's Mate claims the highlighted colour, so that colour is out elsewhere." |
-| Subset pair | "two colours' remaining squares fit inside the same two lines. What does that force there?" | "two colours claim the highlighted lines between them, so the ringed ✕ squares of other colours there are out." |
+| Subset | "count the highlighted lines against the colours that can still land in them. What does that force?" | "the highlighted lines and colours claim each other between them, so the ringed ✕ squares are out." (deduction text names the band, colours, forced Mate and touching square) |
 | Arc consistency | "one highlighted square would leave another row or colour with nowhere to put its Mate. Which one?" | "the ringed ✕ square is out: putting a Mate there would strand another row or colour with nowhere to go." |
 | Nudge | "no single forced step stands out from your marks. Look at the highlighted colour and count its remaining squares." (technique name omitted: `💡 Nudge — …`) | "the ringed ✕ square can't hold that colour's Mate." |
 
@@ -733,6 +744,33 @@ use the techniques below it — and the boundaries are normative:
 | Expert | `EXPERT` | arc lookahead | Arc consistency / one-step lookahead |
 | Master | `MASTER` | deep contradiction | Exactly one deep-contradiction stall |
 | Extreme | `EXTREME` | repeated contradiction | ≥2 contradiction stalls, longer chains |
+
+Technique taxonomy (single source: `Technique.java` on
+Android, mirrored on web) — id, display name, grade tier and
+hint-pipeline order are defined there, not scattered as
+constants/switches:
+
+| Technique | Grade tier | Hint detector | Grader tier |
+|---|---|---|---|
+| Blocked unit | — (guard) | 1st | — |
+| Row/Column/Colour single | Easy | 2nd | tier 1 |
+| Pointing, Locking | Medium | 3rd | tier 2 |
+| Subset (pair + general Hall) | Hard | 4th | tier 3 (pair form only, see below) |
+| Arc consistency | Expert | 5th | tier 4 |
+| Nudge fallback | — (no claim) | last | — |
+| Deep contradiction | Master/Extreme | none (never faked) | stall count |
+
+**Known duplication / divergence (honest):** the grader
+(`Puzzle.grade`) and hint detectors (`HintLadder`) share the
+taxonomy and `Candidates` mask/compatibility helpers, but not
+detector bodies. The grader is frozen with board generation —
+its tier-3 subset step recognises only region pairs claiming
+two lines, and widening it would re-grade and re-deal
+Daily/Campaign boards. Hint detectors run on the player's
+marks and recognise strictly more (general Hall bands), so a
+Master/Extreme board can still yield a Hard-tier Subset hint
+for a particular step. Unifying the two is a breaking spec
+change (§18), not a refactor.
 
 - **Arc consistency belongs to Expert, not Hard.** A board needing
   arc consistency or any lookahead must not be labelled Hard.
@@ -1745,7 +1783,7 @@ every src file that does not import `android.*`).
 | `BoardView` (+ `Host` interface) | Board rendering + touch gestures; no game rules |
 | `IconView`, `LogoView`, `HelpDiagramView`, `HeartsView`, `BubblesView` | Drawn chrome views |
 | `Theme`, `Assets` | Frappé tokens/grade colours; Mate artwork loading |
-| Pure logic | `Puzzle`, `HintLadder`, `HintPolicy`, `Eliminations`, `AutoFinish`, `DraftLimit`, `DragStroke`, `UndoStack`, `AttemptTracker`, `GameTimer`, `GameState`, `Stats`, `PersonalBests`, `UiSpec`, `ScreenAwake` |
+| Pure logic | `Puzzle`, `HintLadder`, `Technique`, `Candidates`, `HintPolicy`, `Eliminations`, `AutoFinish`, `DraftLimit`, `DragStroke`, `UndoStack`, `AttemptTracker`, `GameTimer`, `GameState`, `Stats`, `PersonalBests`, `UiSpec`, `ScreenAwake` |
 
 ### 16.2 Configuration (`GameConfig`, v1.27)
 
